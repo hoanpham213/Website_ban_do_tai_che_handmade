@@ -1,20 +1,21 @@
 // Các trạng thái hiển thị dùng chung: đang tải, rỗng, lỗi.
 import { el } from '../../lib/dom.js';
 import { Button } from '../ui/Button.js';
+import { PRODUCT_GRID_CLASS } from '../product/ProductCard.js';
 
 /** Khung xương khi đang tải. variant: 'cards' | 'lines' */
 export function LoadingSkeleton({ variant = 'lines', count = 3 } = {}) {
   const items = Array.from({ length: count }, () =>
     variant === 'cards'
       ? el('div', { className: 'space-y-3' }, [
-          el('div', { className: 'aspect-square animate-pulse rounded-lg bg-cream-200' }),
-          el('div', { className: 'h-4 w-3/4 animate-pulse rounded bg-cream-200' }),
-          el('div', { className: 'h-4 w-1/3 animate-pulse rounded bg-cream-200' }),
+          el('div', { className: 'aspect-square animate-pulse bg-cream-200' }),
+          el('div', { className: 'mx-auto h-4 w-3/4 animate-pulse rounded bg-cream-200' }),
+          el('div', { className: 'mx-auto h-4 w-1/3 animate-pulse rounded bg-cream-200' }),
         ])
       : el('div', { className: 'h-4 w-full animate-pulse rounded bg-cream-200' }),
   );
   return el('div', {
-    className: variant === 'cards' ? 'grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6' : 'space-y-3',
+    className: variant === 'cards' ? PRODUCT_GRID_CLASS : 'space-y-3',
     attrs: { 'aria-busy': 'true', 'aria-label': 'Đang tải' },
   }, items);
 }
