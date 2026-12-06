@@ -5,7 +5,7 @@ import logoFullUrl from '../../assets/logo-full.png';
 import bannerUrl from '../../assets/hero-banner.webp';
 
 // Chú thích các vật trên kệ. x, y = vị trí chóp đuôi bong bóng (% theo ảnh hero-banner.webp);
-// tail = bên có đuôi. CẦN CẬP NHẬT nội dung chú thích cho đúng sản phẩm thật. Chỉ hiện từ màn hình md.
+// tail = bên có đuôi. CẦN CẬP NHẬT nội dung chú thích cho đúng sản phẩm thật. Chỉ hiện từ màn hình lg.
 const CALLOUTS = [
   { text: 'Giấy tái chế', x: 21.5, y: 25.5, tail: 'right' },
   { text: 'Hoa tái chế từ chai nhựa', x: 34.5, y: 23.5, tail: 'left' },
@@ -51,7 +51,9 @@ function TypedParagraph(text) {
  * Banner đầu trang chủ, cao và rộng bằng cả màn hình.
  * Ảnh nền là ảnh dựng sẵn (tường + kệ + ánh sáng) với phần trống bên phải dành cho chữ.
  * Header (trong suốt) đè lên phía trên banner nên cần dùng cùng initPage({ fullWidth: true }).
- *   Màn hình nhỏ: chữ nằm trên nền kem mờ ở phía trên.  Từ md: chữ nằm ở nửa phải.
+ *   Dưới lg: chữ nằm trên nền kem mờ ở phía trên, ảnh phủ kín banner (neo trái).
+ *   Từ lg: banner có đúng tỉ lệ ảnh (tối đa bằng chiều cao màn hình), chữ nằm ở nửa phải trên phần tường trống,
+ *   nên chữ không bao giờ đè lên kệ. Đổi điểm chuyển (lg) thì phải đổi cả CalloutBubble.
  */
 export function HeroBanner() {
   const background = el('img', {
@@ -61,7 +63,7 @@ export function HeroBanner() {
   // Khung cùng tỉ lệ ảnh, phủ kín banner (giống object-cover, neo bên trái) để bong bóng luôn đúng vị trí vật
   const bubbles = CALLOUTS.map(CalloutBubble);
   const scene = el('div', {
-    className: 'absolute left-0 top-1/2 aspect-[1920/1122] w-[max(100%,calc(max(100dvh,34rem)*1.711))] -translate-y-1/2',
+    className: 'absolute left-0 top-1/2 aspect-[1920/1122] w-[max(100%,calc(max(100dvh,34rem)*1.711))] -translate-y-1/2 lg:w-full',
   }, [background, ...bubbles.map((bubble) => bubble.element)]);
   const logo = el('img', {
     className: 'h-auto w-64 transition duration-700 sm:w-80 lg:w-96',
@@ -70,7 +72,7 @@ export function HeroBanner() {
   const paragraphs = SITE.message.map(TypedParagraph);
   const text = el('div', {
     className: 'relative z-10 mx-[15px] mt-24 flex flex-col items-center rounded-2xl bg-cream-50/75 p-5 text-center backdrop-blur-sm '
-      + 'md:mx-0 md:ml-auto md:mt-0 md:h-full md:w-1/2 md:items-start md:justify-center md:rounded-none md:bg-transparent md:p-0 md:px-12 md:text-left md:backdrop-blur-none lg:px-20',
+      + 'lg:mx-0 lg:ml-auto lg:mt-0 lg:h-full lg:w-[48%] lg:items-start lg:justify-center lg:rounded-none lg:bg-transparent lg:p-0 lg:px-12 lg:text-left lg:backdrop-blur-none xl:px-20',
   }, [
     // Logo đầy đủ (chữ GOM + slogan) đóng vai tiêu đề chính của trang
     el('h1', {}, [logo]),
@@ -79,7 +81,8 @@ export function HeroBanner() {
   ]);
 
   const section = el('section', {
-    className: 'relative h-dvh min-h-[34rem] w-full overflow-hidden bg-cream-100',
+    className: 'relative h-dvh min-h-[34rem] w-full overflow-hidden bg-cream-100 '
+      + 'lg:h-auto lg:aspect-[1920/1122] lg:max-h-dvh',
     attrs: { 'aria-label': 'Giới thiệu' },
   }, [scene, text]);
 

@@ -30,7 +30,7 @@ export function CalloutBubble({ text, x, y, tail = 'left' }) {
   if (!isLeft) tailSvg.classList.add('-scale-x-100');
 
   const element = el('div', {
-    className: 'pointer-events-none absolute z-10 hidden scale-75 opacity-0 transition duration-300 ease-out md:block '
+    className: 'pointer-events-none absolute z-10 hidden scale-75 opacity-0 transition duration-300 ease-out lg:block '
       + (isLeft ? 'origin-bottom-left -translate-x-[14px] ' : 'origin-bottom-right translate-x-[calc(-100%+14px)] ')
       + '-translate-y-[calc(100%+10px)]',
     attrs: { style: `left:${x}%;top:${y}%` },
