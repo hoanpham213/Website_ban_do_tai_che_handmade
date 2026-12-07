@@ -27,6 +27,13 @@ export const PAYMENT_METHOD = Object.freeze({
   ONLINE: { label: 'Thanh toán trực tuyến (thử nghiệm)' },
 });
 
+export const PRODUCT_STATUS = Object.freeze({
+  DRAFT: { label: 'Bản nháp', tone: 'neutral' },
+  ACTIVE: { label: 'Đang bán', tone: 'success' },
+  HIDDEN: { label: 'Đang ẩn', tone: 'warning' },
+  ARCHIVED: { label: 'Lưu trữ', tone: 'neutral' },
+});
+
 export const SALE_TYPE = Object.freeze({
   STOCK: { label: 'Theo số lượng' },
   UNIQUE: { label: 'Độc bản' },
