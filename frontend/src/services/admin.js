@@ -270,3 +270,99 @@ export async function setPrimaryImage(productId, imageId) {
   const { error } = await supabase.from('product_images').update({ is_primary: true }).eq('id', imageId).eq('product_id', productId);
   if (error) throw error;
 }
+
+// ---------- Danh mục và thuộc tính ----------
+// Admin đọc được cả danh mục đang ẩn (RLS). products(count): số sản phẩm mọi trạng thái.
+
+export async function listAdminCategories() {
+  const { data, error } = await supabase
+    .from('categories')
+    .select('id, name, slug, description, is_active, sort_order, products ( count )')
+    .order('sort_order')
+    .order('name');
+  if (error) throw error;
+  return data.map((c) => ({ ...c, productCount: c.products?.[0]?.count ?? 0 }));
+}
+
+/** Tạo (id = null) hoặc sửa danh mục. */
+export async function saveCategory(id, { name, slug, description, isActive, sortOrder }) {
+  const row = { name, slug, description: description || null, is_active: isActive, sort_order: sortOrder };
+  const { error } = id
+    ? await supabase.from('categories').update(row).eq('id', id)
+    : await supabase.from('categories').insert(row);
+  if (error) throw error;
+}
+
+/** Chỉ xóa được danh mục chưa có sản phẩm (database chặn bằng khóa ngoại -> lỗi 23503). */
+export async function deleteCategory(id) {
+  const { error } = await supabase.from('categories').delete().eq('id', id);
+  if (error) throw error;
+}
+
+export async function listAttributes() {
+  const { data, error } = await supabase
+    .from('attributes')
+    .select('id, code, name, data_type, unit, is_multi_value, attribute_options ( id, value, sort_order )')
+    .order('name');
+  if (error) throw error;
+  return data.map((a) => ({ ...a, attribute_options: [...a.attribute_options].sort((x, y) => x.sort_order - y.sort_order || x.id - y.id) }));
+}
+
+/** Tạo thuộc tính, hoặc sửa tên / đơn vị. Mã, kiểu dữ liệu, chọn nhiều không đổi sau khi tạo (dữ liệu cũ sẽ sai). */
+export async function saveAttribute(id, { code, name, dataType, unit, isMultiValue }) {
+  const { error } = id
+    ? await supabase.from('attributes').update({ name, unit: unit || null }).eq('id', id)
+    : await supabase.from('attributes').insert({ code, name, data_type: dataType, unit: unit || null, is_multi_value: isMultiValue });
+  if (error) throw error;
+}
+
+export async function deleteAttribute(id) {
+  const { error } = await supabase.from('attributes').delete().eq('id', id);
+  if (error) throw error;
+}
+
+export async function addAttributeOption(attributeId, value, sortOrder) {
+  const { error } = await supabase.from('attribute_options').insert({ attribute_id: attributeId, value, sort_order: sortOrder });
+  if (error) throw error;
+}
+
+/** Xóa được khi chưa sản phẩm nào chọn lựa chọn này (khóa ngoại -> 23503). */
+export async function deleteAttributeOption(id) {
+  const { error } = await supabase.from('attribute_options').delete().eq('id', id);
+  if (error) throw error;
+}
+
+export async function listCategoryAttributeLinks(categoryId) {
+  const { data, error } = await supabase
+    .from('category_attributes')
+    .select('attribute_id, is_required, is_filterable, sort_order, attributes ( name, code )')
+    .eq('category_id', categoryId)
+    .order('sort_order');
+  if (error) throw error;
+  return data;
+}
+
+/** Gắn thuộc tính vào danh mục, hoặc đổi bắt buộc / dùng làm bộ lọc. */
+export async function saveCategoryAttribute({ categoryId, attributeId, isRequired, isFilterable, sortOrder }) {
+  const { error } = await supabase.from('category_attributes').upsert(
+    { category_id: categoryId, attribute_id: attributeId, is_required: isRequired, is_filterable: isFilterable, sort_order: sortOrder },
+    { onConflict: 'category_id,attribute_id' },
+  );
+  if (error) throw error;
+}
+
+/**
+ * Gỡ thuộc tính khỏi danh mục: xóa giá trị thuộc tính đó của các sản phẩm trong danh mục, rồi xóa liên kết.
+ * (Không xóa thì giá trị cũ vẫn hiện ở trang sản phẩm dù danh mục không còn thuộc tính này.)
+ */
+export async function removeCategoryAttribute(categoryId, attributeId) {
+  const { data: products, error: readError } = await supabase.from('products').select('id').eq('category_id', categoryId);
+  if (readError) throw readError;
+  const ids = products.map((p) => p.id);
+  if (ids.length > 0) {
+    const { error } = await supabase.from('product_attribute_values').delete().eq('attribute_id', attributeId).in('product_id', ids);
+    if (error) throw error;
+  }
+  const { error } = await supabase.from('category_attributes').delete().eq('category_id', categoryId).eq('attribute_id', attributeId);
+  if (error) throw error;
+}

@@ -53,6 +53,7 @@ const MESSAGES = {
   ATTRIBUTES_NOT_LOADED: 'Chưa tải được thuộc tính của danh mục. Vui lòng thử lại.',
   // PostgreSQL: trùng giá trị duy nhất (ví dụ đường dẫn sản phẩm), vi phạm điều kiện CHECK
   23505: 'Giá trị này đã tồn tại (ví dụ đường dẫn sản phẩm bị trùng). Vui lòng đổi sang giá trị khác.',
+  23503: 'Không xóa được vì mục này đang được dùng (ví dụ danh mục còn sản phẩm, thuộc tính đang gắn với danh mục hoặc sản phẩm).',
   23514: 'Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các ô đã nhập.',
   // PostgreSQL: vi phạm RLS (ví dụ thêm sản phẩm đã ngừng bán vào yêu thích)
   42501: 'Không thể thực hiện thao tác này.',
