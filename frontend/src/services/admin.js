@@ -56,6 +56,36 @@ export async function markRefunded(orderId) {
 }
 
 // ---------- Kho ----------
+/**
+ * Tồn kho của mọi sản phẩm (trừ lưu trữ) để trang Tồn kho lọc / tìm ngay trên trình duyệt.
+ * Cửa hàng nhỏ nên lấy một lần; giới hạn 1000 dòng (mức tối đa mặc định của Supabase).
+ */
+export async function listInventory() {
+  const { data, error } = await supabase
+    .from('products')
+    .select('id, name, sale_type, status, inventories ( on_hand, reserved, updated_at )')
+    .neq('status', 'ARCHIVED')
+    .order('name')
+    .limit(1000);
+  if (error) throw error;
+  return data.map((p) => {
+    const inv = (Array.isArray(p.inventories) ? p.inventories[0] : p.inventories) ?? { on_hand: 0, reserved: 0 };
+    return { ...p, onHand: inv.on_hand, reserved: inv.reserved, available: Math.max(0, inv.on_hand - inv.reserved) };
+  });
+}
+
+/** Nhật ký kho của một sản phẩm, mới nhất trước. */
+export async function listInventoryTransactions(productId, limit = 50) {
+  const { data, error } = await supabase
+    .from('inventory_transactions')
+    .select('id, type, quantity, note, created_at, orders ( order_code ), profiles ( full_name )')
+    .eq('product_id', productId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return data;
+}
+
 export async function adjustStock(productId, type, quantity, note) {
   const { data, error } = await supabase.rpc('admin_adjust_stock', {
     p_product_id: productId, p_type: type, p_quantity: quantity, p_note: note || null,

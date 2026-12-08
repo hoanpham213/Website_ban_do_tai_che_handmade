@@ -28,6 +28,8 @@ const MESSAGES = {
   ATTRIBUTE_SINGLE_VALUE_ONLY: 'Thuộc tính này chỉ được chọn một giá trị.',
   STOCK_BELOW_RESERVED: 'Tồn kho không được thấp hơn số đang giữ cho đơn hàng.',
   INVALID_QUANTITY: 'Số lượng không hợp lệ.',
+  INVALID_STOCK_TYPE: 'Loại điều chỉnh kho không hợp lệ.',
+  PRODUCT_NOT_FOUND: 'Không tìm thấy sản phẩm (có thể đã bị xóa).',
   REFUND_NOT_ALLOWED: 'Chỉ hoàn tiền cho đơn đã hủy và đã thanh toán.',
   CANNOT_CHANGE_SELF: 'Không thể tự khóa tài khoản của chính mình.',
   INVALID_IMAGE_TYPE: 'Chỉ chấp nhận ảnh JPEG, PNG hoặc WebP.',

@@ -1,6 +1,9 @@
 // Hằng số nghiệp vụ dùng chung. Phải khớp với CHECK trong supabase/migrations.
 
 export const PAGE_SIZE = 12;
+
+/** Trang Tồn kho: "sắp hết" khi số còn bán từ 1 đến mức này. */
+export const LOW_STOCK_THRESHOLD = 2;
 export const CHAT_MAX_LENGTH = 500;
 export const PRODUCT_IMAGE_BUCKET = 'product-images';
 
