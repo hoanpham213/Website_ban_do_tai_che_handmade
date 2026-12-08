@@ -8,6 +8,15 @@ export const CHAT_MAX_LENGTH = 500;
 export const PRODUCT_IMAGE_BUCKET = 'product-images';
 
 // tone: success | warning | danger | info | neutral (xem components/common/StatusBadge.js)
+/** Loại mục trong bảng knowledge_entries (trang FAQ & chính sách). */
+export const KNOWLEDGE_TYPE = Object.freeze({
+  FAQ: { label: 'Câu hỏi thường gặp' },
+  POLICY: { label: 'Chính sách' },
+});
+
+/** Nội dung bắt đầu bằng chữ này được coi là chưa viết xong: trang chủ không hiện. */
+export const KNOWLEDGE_PLACEHOLDER = '[Cần cập nhật]';
+
 export const USER_ROLE = Object.freeze({
   CUSTOMER: { label: 'Khách hàng', tone: 'neutral' },
   ADMIN: { label: 'Quản trị', tone: 'info' },

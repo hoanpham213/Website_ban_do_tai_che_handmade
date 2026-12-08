@@ -406,3 +406,36 @@ export async function removeCategoryAttribute(categoryId, attributeId) {
   const { error } = await supabase.from('category_attributes').delete().eq('category_id', categoryId).eq('attribute_id', attributeId);
   if (error) throw error;
 }
+
+// ---------- FAQ và chính sách (knowledge_entries) ----------
+// Trang chủ hiện FAQ đang bật; chatbot tìm trong cả FAQ và chính sách đang bật (RLS ẩn mục đã tắt với khách).
+
+export async function listKnowledgeEntries(type) {
+  const { data, error } = await supabase
+    .from('knowledge_entries')
+    .select('id, type, title, content, is_active, sort_order, updated_at')
+    .eq('type', type)
+    .order('sort_order')
+    .order('id');
+  if (error) throw error;
+  return data;
+}
+
+/** Tạo (id = null) hoặc sửa một mục. updatedBy: id admin đang sửa (để biết ai sửa lần cuối). */
+export async function saveKnowledgeEntry(id, { type, title, content, isActive, sortOrder, updatedBy }) {
+  const row = { type, title, content, is_active: isActive, sort_order: sortOrder, updated_by: updatedBy ?? null };
+  const { error } = id
+    ? await supabase.from('knowledge_entries').update(row).eq('id', id)
+    : await supabase.from('knowledge_entries').insert(row);
+  if (error) throw error;
+}
+
+export async function setKnowledgeEntryActive(id, isActive, updatedBy) {
+  const { error } = await supabase.from('knowledge_entries').update({ is_active: isActive, updated_by: updatedBy ?? null }).eq('id', id);
+  if (error) throw error;
+}
+
+export async function deleteKnowledgeEntry(id) {
+  const { error } = await supabase.from('knowledge_entries').delete().eq('id', id);
+  if (error) throw error;
+}
