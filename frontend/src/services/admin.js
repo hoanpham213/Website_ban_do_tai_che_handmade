@@ -95,15 +95,25 @@ export async function adjustStock(productId, type, quantity, note) {
 }
 
 // ---------- Người dùng ----------
-export async function listUsers(page = 1) {
+/**
+ * Danh sách tài khoản (admin đọc được mọi profiles theo RLS), kèm số đơn đã đặt.
+ * keyword: tìm trong email hoặc họ tên.
+ */
+export async function listUsers({ page = 1, role, status, keyword } = {}) {
   const from = (page - 1) * PAGE_SIZE;
-  const { data, error, count } = await supabase
+  let query = supabase
     .from('profiles')
-    .select('id, email, full_name, phone, role, status, created_at', { count: 'exact' })
+    .select('id, email, full_name, phone, role, status, created_at, orders ( count )', { count: 'exact' })
     .order('created_at', { ascending: false })
     .range(from, from + PAGE_SIZE - 1);
+  if (role) query = query.eq('role', role);
+  if (status) query = query.eq('status', status);
+  // Bỏ ký tự có nghĩa đặc biệt trong bộ lọc or() và LIKE để không làm hỏng câu truy vấn
+  const term = keyword?.replace(/[,()%_\\*]/g, ' ').trim();
+  if (term) query = query.or(`email.ilike.%${term}%,full_name.ilike.%${term}%`);
+  const { data, error, count } = await query;
   if (error) throw error;
-  return { items: data, total: count ?? 0 };
+  return { items: data.map((u) => ({ ...u, orderCount: u.orders?.[0]?.count ?? 0 })), total: count ?? 0 };
 }
 
 export async function setUserStatus(userId, status) {

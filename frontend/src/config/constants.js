@@ -8,6 +8,16 @@ export const CHAT_MAX_LENGTH = 500;
 export const PRODUCT_IMAGE_BUCKET = 'product-images';
 
 // tone: success | warning | danger | info | neutral (xem components/common/StatusBadge.js)
+export const USER_ROLE = Object.freeze({
+  CUSTOMER: { label: 'Khách hàng', tone: 'neutral' },
+  ADMIN: { label: 'Quản trị', tone: 'info' },
+});
+
+export const USER_STATUS = Object.freeze({
+  ACTIVE: { label: 'Hoạt động', tone: 'success' },
+  LOCKED: { label: 'Đã khóa', tone: 'danger' },
+});
+
 export const ORDER_STATUS = Object.freeze({
   PENDING: { label: 'Chờ xác nhận', tone: 'warning' },
   CONFIRMED: { label: 'Đã xác nhận', tone: 'info' },

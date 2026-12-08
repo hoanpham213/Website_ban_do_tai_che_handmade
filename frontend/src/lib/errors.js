@@ -32,6 +32,7 @@ const MESSAGES = {
   PRODUCT_NOT_FOUND: 'Không tìm thấy sản phẩm (có thể đã bị xóa).',
   REFUND_NOT_ALLOWED: 'Chỉ hoàn tiền cho đơn đã hủy và đã thanh toán.',
   CANNOT_CHANGE_SELF: 'Không thể tự khóa tài khoản của chính mình.',
+  USER_NOT_FOUND: 'Không tìm thấy tài khoản này.',
   INVALID_IMAGE_TYPE: 'Chỉ chấp nhận ảnh JPEG, PNG hoặc WebP.',
   IMAGE_TOO_LARGE: 'Ảnh vượt quá 5 MB.',
   INVALID_MESSAGE: 'Tin nhắn trống hoặc quá dài.',
