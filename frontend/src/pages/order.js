@@ -10,9 +10,11 @@ import { Button, ButtonLink, runWithLoading } from '../components/ui/Button.js';
 import { showToast } from '../components/ui/Toast.js';
 import { confirmDialog } from '../components/common/ConfirmDialog.js';
 import { CartSummary } from '../components/cart/CartSummary.js';
+import { OrderReviews } from '../components/order/OrderReviews.js';
 
 // Chỉ để quyết định có hiện nút hay không. Database (store_settings) mới là nơi quyết định thật.
 const CANCELLABLE = ['PENDING', 'CONFIRMED'];
+const REVIEWABLE = ['DELIVERED', 'COMPLETED']; // khớp policy "reviews: insert if purchased"
 const cardClass = 'space-y-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-cream-200';
 const cardTitle = (text) => el('h2', { className: 'font-semibold text-stone-900', text });
 
@@ -78,6 +80,7 @@ function OrderView(order, { isNew, reload }) {
             el('span', { className: 'shrink-0 font-medium', text: formatPrice(item.unit_price * item.quantity) }),
           ]))),
         ]),
+        REVIEWABLE.includes(order.status) ? OrderReviews({ items: order.order_items }) : null,
         el('section', { className: cardClass }, [
           cardTitle('Giao tới'),
           el('p', { className: 'text-sm font-medium text-stone-900', text: `${order.recipient_name} · ${order.recipient_phone}` }),
