@@ -14,7 +14,7 @@ const pages = [
   'account', 'orders', 'order',
   // Trang quản trị
   'admin/index', 'admin/products', 'admin/categories', 'admin/inventory',
-  'admin/orders', 'admin/users', 'admin/knowledge',
+  'admin/orders', 'admin/users', 'admin/reviews', 'admin/knowledge',
   // Trang riêng theo vật liệu
   'materials/giay', 'materials/thuy-tinh', 'materials/go', 'materials/nhua',
 ];

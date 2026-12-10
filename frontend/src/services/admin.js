@@ -439,3 +439,32 @@ export async function deleteKnowledgeEntry(id) {
   const { error } = await supabase.from('knowledge_entries').delete().eq('id', id);
   if (error) throw error;
 }
+
+// ---------- Đánh giá ----------
+// Admin đọc mọi đánh giá (RLS) và chỉ được đổi cột is_visible (quyền cột trong database).
+
+/**
+ * @param {{ page?: number, visibility?: ''|'visible'|'hidden', rating?: number|null, keyword?: string }} filters
+ *   keyword: tìm theo tên sản phẩm (tên lưu trong đơn hàng).
+ */
+export async function listAdminReviews({ page = 1, visibility = '', rating = null, keyword = '' } = {}) {
+  const from = (page - 1) * PAGE_SIZE;
+  let query = supabase
+    .from('reviews')
+    .select(`id, rating, comment, is_visible, created_at,
+             order_items!inner ( product_id, product_name, orders ( order_code, profiles ( full_name, email ) ) )`, { count: 'exact' })
+    .order('created_at', { ascending: false })
+    .range(from, from + PAGE_SIZE - 1);
+  if (visibility) query = query.eq('is_visible', visibility === 'visible');
+  if (rating) query = query.eq('rating', rating);
+  const term = keyword.trim();
+  if (term) query = query.ilike('order_items.product_name', `%${escapeLike(term)}%`);
+  const { data, error, count } = await query;
+  if (error) throw error;
+  return { items: data, total: count ?? 0 };
+}
+
+export async function setReviewVisible(id, isVisible) {
+  const { error } = await supabase.from('reviews').update({ is_visible: isVisible }).eq('id', id);
+  if (error) throw error;
+}

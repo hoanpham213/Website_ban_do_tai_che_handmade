@@ -63,6 +63,7 @@ export const SITE = Object.freeze({
     { label: 'Tồn kho', href: '/admin/inventory.html' },
     { label: 'Đơn hàng', href: '/admin/orders.html' },
     { label: 'Người dùng', href: '/admin/users.html' },
+    { label: 'Đánh giá', href: '/admin/reviews.html' },
     { label: 'FAQ & chính sách', href: '/admin/knowledge.html' },
   ],
 });
