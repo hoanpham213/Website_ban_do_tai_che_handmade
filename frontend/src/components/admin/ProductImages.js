@@ -2,17 +2,20 @@ import { el, render } from '../../lib/dom.js';
 import { toUserMessage } from '../../lib/errors.js';
 import { getImageUrl } from '../../services/products.js';
 import { addProductImage, deleteProductImage, setPrimaryImage } from '../../services/admin.js';
-import { Button, runWithLoading } from '../ui/Button.js';
+import { Button } from '../ui/Button.js';
+import { Icon } from '../ui/Icon.js';
+import { openImageViewer } from '../ui/ImageViewer.js';
 import { showToast } from '../ui/Toast.js';
 import { confirmDialog } from '../common/ConfirmDialog.js';
-import { EmptyState } from '../common/States.js';
 
 const byOrder = (a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order || a.id - b.id;
 
 /**
- * Quản lý ảnh của một sản phẩm: tải lên, đặt ảnh chính, xóa. Mỗi thao tác lưu ngay (không chờ nút Lưu của form).
+ * Quản lý ảnh của một sản phẩm: tải lên và xóa (nút X ở góc phải mỗi ảnh). Mỗi thao tác lưu ngay (không chờ nút Lưu của form).
+ * Ảnh chính là ảnh đầu tiên; xóa ảnh chính thì ảnh kế tiếp thành ảnh chính.
  * @param {{ productId: number, productName: string, images: Array<object>, isActive: () => boolean, onChange?: () => void }} props
  *   isActive: sản phẩm đang bán thì không được xóa ảnh cuối cùng.
+ * @returns {{ element: HTMLElement, action: HTMLElement }} action: nút "+ Tải ảnh lên" (để người gọi đặt ở góc phải tiêu đề mục)
  */
 export function ProductImages({ productId, productName, images, isActive, onChange }) {
   let items = [...images].sort(byOrder);
@@ -23,19 +26,9 @@ export function ProductImages({ productId, productName, images, isActive, onChan
     attrs: { type: 'file', accept: 'image/jpeg,image/png,image/webp', multiple: true, tabindex: '-1', 'aria-hidden': 'true' },
   });
   const uploadButton = Button({ label: '+ Tải ảnh lên', variant: 'secondary', onClick: () => fileInput.click() });
+  const action = el('div', {}, [uploadButton, fileInput]);
 
   const fail = (error) => showToast(toUserMessage(error), 'error');
-
-  function setPrimary(image, button) {
-    runWithLoading(button, async () => {
-      try {
-        await setPrimaryImage(productId, image.id);
-        items = items.map((item) => ({ ...item, is_primary: item.id === image.id })).sort(byOrder);
-        draw();
-        onChange?.();
-      } catch (error) { fail(error); }
-    });
-  }
 
   async function remove(image, button) {
     if (isActive() && items.length === 1) {
@@ -44,40 +37,48 @@ export function ProductImages({ productId, productName, images, isActive, onChan
     }
     const ok = await confirmDialog({ title: 'Xóa ảnh này?', message: 'Ảnh sẽ bị xóa khỏi sản phẩm và không khôi phục được.', confirmLabel: 'Xóa ảnh', danger: true });
     if (!ok) return;
-    runWithLoading(button, async () => {
-      try {
-        await deleteProductImage(image);
-        items = items.filter((item) => item.id !== image.id);
-        if (image.is_primary && items.length > 0) {
-          await setPrimaryImage(productId, items[0].id); // ảnh đầu tiên còn lại thành ảnh chính
-          items = items.map((item, index) => ({ ...item, is_primary: index === 0 }));
-        }
-        draw();
-        onChange?.();
-      } catch (error) { fail(error); }
-    });
+    button.disabled = true; // nút X chỉ có biểu tượng nên không dùng runWithLoading (nó đổi chữ trong nút)
+    try {
+      await deleteProductImage(image);
+      items = items.filter((item) => item.id !== image.id);
+      if (image.is_primary && items.length > 0) {
+        await setPrimaryImage(productId, items[0].id); // ảnh đầu tiên còn lại thành ảnh chính
+        items = items.map((item, index) => ({ ...item, is_primary: index === 0 }));
+      }
+      draw();
+      onChange?.();
+    } catch (error) {
+      fail(error);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   function Card(image) {
     const url = getImageUrl(image.storage_path);
-    const primaryButton = image.is_primary ? null : Button({ label: 'Đặt làm ảnh chính', variant: 'ghost', className: 'text-sm' });
-    primaryButton?.addEventListener('click', () => setPrimary(image, primaryButton));
-    const removeButton = Button({ label: 'Xóa', variant: 'ghost', className: 'text-sm text-red-700' });
+    const alt = image.alt_text || productName;
+    const removeButton = el('button', {
+      className: 'absolute right-2 top-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-stone-900/60 text-sm text-white transition-colors hover:bg-stone-900/85 disabled:opacity-60',
+      attrs: { type: 'button', 'aria-label': 'Xóa ảnh này' },
+    }, [Icon({ name: 'close' })]);
     removeButton.addEventListener('click', () => remove(image, removeButton));
-    return el('li', { className: 'overflow-hidden rounded-lg ring-1 ring-cream-200' }, [
-      el('div', { className: 'aspect-square bg-cream-100' }, [
-        url ? el('img', { className: 'h-full w-full object-cover', attrs: { src: url, alt: image.alt_text || productName, loading: 'lazy', width: 300, height: 300 } }) : null,
-      ]),
-      el('div', { className: 'flex flex-wrap items-center gap-1 p-2' }, [
-        image.is_primary ? el('span', { className: 'rounded-full bg-brand-100 px-2 py-0.5 text-xs font-medium text-brand-800', text: 'Ảnh chính' }) : primaryButton,
-        removeButton,
-      ]),
+    // Chỉ có ảnh + nút X ở góc phải (bấm vào ảnh để xem lớn); ảnh chính có nhãn nhỏ ở góc dưới trái
+    return el('li', { className: 'relative aspect-square overflow-hidden rounded-xl bg-cream-100 ring-1 ring-earth-300/50' }, [
+      url
+        ? el('button', {
+          className: 'absolute inset-0 block size-full cursor-zoom-in',
+          attrs: { type: 'button', 'aria-label': `Xem ảnh lớn: ${alt}` },
+          on: { click: () => openImageViewer({ src: url, alt }) },
+        }, [el('img', { className: 'size-full object-cover', attrs: { src: url, alt, loading: 'lazy', width: 300, height: 300 } })])
+        : null,
+      removeButton,
+      image.is_primary ? el('span', { className: 'absolute bottom-2 left-2 rounded-full bg-cream-50/90 px-2 py-0.5 text-xs font-medium text-brand-800', text: 'Ảnh chính' }) : null,
     ]);
   }
 
   function draw() {
     render(body, items.length === 0
-      ? EmptyState({ title: 'Chưa có ảnh', message: 'Cần ít nhất 1 ảnh (JPEG, PNG hoặc WebP, tối đa 5 MB) để đăng bán.' })
+      ? el('p', { className: 'rounded-lg border border-dashed border-earth-300 px-4 py-6 text-center text-sm text-stone-600', text: 'Chưa có ảnh. Cần ít nhất 1 ảnh (JPEG, PNG hoặc WebP, tối đa 5 MB) để đăng bán.' })
       : el('ul', { className: 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4' }, items.map(Card)));
   }
 
@@ -105,8 +106,5 @@ export function ProductImages({ productId, productName, images, isActive, onChan
   });
 
   draw();
-  return el('div', { className: 'space-y-3' }, [
-    el('div', { className: 'flex flex-wrap items-center gap-3' }, [uploadButton, fileInput, status]),
-    body,
-  ]);
+  return { element: el('div', { className: 'space-y-3' }, [status, body]), action };
 }

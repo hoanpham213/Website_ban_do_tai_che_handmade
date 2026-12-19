@@ -1,43 +1,48 @@
 import { initPage, PageHeading } from '../../app.js';
+import { AdminTabs, AdminTabBreadcrumb } from '../../components/admin/AdminTabs.js';
 import { el, render } from '../../lib/dom.js';
 import { toUserMessage } from '../../lib/errors.js';
 import { formatDate } from '../../lib/format.js';
 import { listUsers, setUserStatus } from '../../services/admin.js';
-import { USER_ROLE, USER_STATUS, PAGE_SIZE } from '../../config/constants.js';
-import { LoadingSkeleton, EmptyState, ErrorState } from '../../components/common/States.js';
-import { StatusBadge, Pagination } from '../../components/common/Display.js';
-import { Button, runWithLoading } from '../../components/ui/Button.js';
+import { USER_ROLE, USER_STATUS } from '../../config/constants.js';
+import { StatusBadge } from '../../components/common/Display.js';
 import { showToast } from '../../components/ui/Toast.js';
 import { confirmDialog } from '../../components/common/ConfirmDialog.js';
-import { SelectControl, CONTROL_CLASS } from '../../components/admin/fields.js';
+import { AdminCard } from '../../components/admin/AdminCard.js';
+import { AdminList } from '../../components/admin/AdminList.js';
+import { SearchToolbar } from '../../components/admin/AdminToolbar.js';
 
-const toOptions = (map) => Object.entries(map).map(([value, meta]) => ({ value, label: meta.label }));
+const toOptions = (map, allLabel) => [{ value: '', label: allLabel }, ...Object.entries(map).map(([value, meta]) => ({ value, label: meta.label }))];
 
 initPage({
   title: 'Người dùng',
   access: 'admin',
   render: async (main, { profile }) => {
-    const state = { page: 1, role: '', status: '', keyword: '' };
-    const results = el('div', { className: 'space-y-4' });
-
-    const keywordInput = el('input', {
-      className: CONTROL_CLASS,
-      attrs: { type: 'search', name: 'q', placeholder: 'Tìm theo email hoặc họ tên...', 'aria-label': 'Từ khóa', maxlength: 100 },
+    const list = AdminList({
+      state: { page: 1, role: '', status: '', keyword: '' },
+      fetch: listUsers,
+      renderItem: (user) => UserCard(user),
+      unit: 'tài khoản',
+      emptyText: 'Chưa có tài khoản nào.',
+      filteredEmptyText: 'Không có tài khoản phù hợp. Thử bỏ bớt bộ lọc.',
+      isFiltered: (state) => Boolean(state.role || state.status || state.keyword),
     });
-    const roleSelect = SelectControl({ id: 'filter-role', name: 'role', placeholder: 'Mọi vai trò', options: toOptions(USER_ROLE) });
-    const statusSelect = SelectControl({ id: 'filter-status', name: 'status', placeholder: 'Mọi trạng thái', options: toOptions(USER_STATUS) });
-    roleSelect.setAttribute('aria-label', 'Vai trò');
-    statusSelect.setAttribute('aria-label', 'Trạng thái');
+    const { apply } = list;
 
-    const apply = (changes) => { Object.assign(state, changes); load(); };
-    roleSelect.addEventListener('change', () => apply({ role: roleSelect.value, page: 1 }));
-    statusSelect.addEventListener('change', () => apply({ status: statusSelect.value, page: 1 }));
-    const filterForm = el('form', {
-      className: 'grid gap-3 sm:grid-cols-[1fr_12rem_12rem]', attrs: { role: 'search' },
-      on: { submit: (event) => { event.preventDefault(); apply({ keyword: keywordInput.value.trim(), page: 1 }); } },
-    }, [keywordInput, roleSelect, statusSelect]);
+    const toolbar = SearchToolbar({
+      placeholder: 'Tìm theo email hoặc họ tên...',
+      ariaLabel: 'Tìm người dùng',
+      debounce: 300,
+      onSearch: (keyword) => apply({ keyword }),
+      filters: [
+        { ariaLabel: 'Vai trò', value: '', options: toOptions(USER_ROLE, 'Mọi vai trò'), onChange: (role) => apply({ role }) },
+        { ariaLabel: 'Trạng thái', value: '', options: toOptions(USER_STATUS, 'Mọi trạng thái'), onChange: (status) => apply({ status }) },
+      ],
+    });
 
-    async function toggleLock(user, button) {
+    let busy = false; // đang khóa / mở khóa: bỏ qua bấm thêm
+    async function toggleLock(user) {
+      if (busy) return;
       const locking = user.status === 'ACTIVE';
       const name = user.full_name || user.email;
       const ok = await confirmDialog({
@@ -49,62 +54,41 @@ initPage({
         danger: locking,
       });
       if (!ok) return;
-      runWithLoading(button, async () => {
-        try {
-          await setUserStatus(user.id, locking ? 'LOCKED' : 'ACTIVE');
-          showToast(locking ? 'Đã khóa tài khoản' : 'Đã mở khóa tài khoản', 'success');
-          await load();
-        } catch (error) {
-          showToast(toUserMessage(error), 'error');
-        }
+      busy = true;
+      try {
+        await setUserStatus(user.id, locking ? 'LOCKED' : 'ACTIVE');
+        showToast(locking ? 'Đã khóa tài khoản' : 'Đã mở khóa tài khoản', 'success');
+        await list.load();
+      } catch (error) {
+        showToast(toUserMessage(error), 'error');
+      } finally {
+        busy = false;
+      }
+    }
+
+    function UserCard(user) {
+      const isSelf = user.id === profile?.id;
+      const name = user.full_name || '';
+      return AdminCard({
+        initial: (name || user.email).trim().charAt(0),
+        title: name || '(chưa đặt tên)',
+        meta: user.email,
+        extra: el('div', { className: 'flex flex-wrap items-center gap-1.5' }, [
+          StatusBadge({ status: user.role, statusMap: USER_ROLE }),
+          StatusBadge({ status: user.status, statusMap: USER_STATUS }),
+          isSelf ? el('span', { className: 'text-xs text-stone-500', text: 'Tài khoản của bạn' }) : null,
+        ]),
+        note: `${user.orderCount} đơn · tham gia ${formatDate(user.created_at)}`,
+        actionLabel: user.status === 'ACTIVE' ? 'Khóa' : 'Mở khóa',
+        onEdit: isSelf ? null : () => toggleLock(user),
       });
     }
 
-    function UserRow(user) {
-      const isSelf = user.id === profile?.id;
-      let action = el('span', { className: 'text-xs text-stone-500', text: 'Tài khoản của bạn' });
-      if (!isSelf) {
-        action = Button({ label: user.status === 'ACTIVE' ? 'Khóa' : 'Mở khóa', variant: user.status === 'ACTIVE' ? 'ghost' : 'secondary', className: 'text-sm' });
-        action.addEventListener('click', () => toggleLock(user, action));
-      }
-      return el('li', { className: 'flex flex-wrap items-center gap-3 rounded-xl bg-white p-3 shadow-sm ring-1 ring-cream-200 sm:flex-nowrap' }, [
-        el('div', { className: 'min-w-0 flex-1' }, [
-          el('p', { className: 'truncate font-medium text-stone-900', text: user.full_name || '(chưa đặt tên)' }),
-          el('p', { className: 'truncate text-sm text-stone-600', text: user.email }),
-          el('p', { className: 'text-xs text-stone-500', text: [user.phone, `tham gia ${formatDate(user.created_at)}`, `${user.orderCount} đơn hàng`].filter(Boolean).join(' · ') }),
-        ]),
-        el('div', { className: 'flex flex-wrap gap-2' }, [
-          StatusBadge({ status: user.role, statusMap: USER_ROLE }),
-          StatusBadge({ status: user.status, statusMap: USER_STATUS }),
-        ]),
-        action,
-      ]);
-    }
-
-    let requestId = 0; // bỏ kết quả cũ khi đổi bộ lọc liên tục
-    async function load() {
-      const current = ++requestId;
-      render(results, LoadingSkeleton({ count: 4 }));
-      try {
-        const { items, total } = await listUsers(state);
-        if (current !== requestId) return;
-        const filtered = state.role || state.status || state.keyword;
-        render(results, items.length === 0
-          ? EmptyState({ title: filtered ? 'Không có tài khoản phù hợp' : 'Chưa có tài khoản nào', message: filtered ? 'Thử bỏ bớt bộ lọc.' : undefined })
-          : el('div', { className: 'space-y-4' }, [
-              el('p', { className: 'text-sm text-stone-600', text: `${total} tài khoản` }),
-              el('ul', { className: 'space-y-3' }, items.map(UserRow)),
-              Pagination({ page: state.page, total, pageSize: PAGE_SIZE, onChange: (page) => apply({ page }) }),
-            ]));
-      } catch (error) {
-        if (current !== requestId) return;
-        render(results, ErrorState({ message: toUserMessage(error), onRetry: load }));
-      }
-    }
-
     render(main,
-      PageHeading('Người dùng', 'Khóa tài khoản để chặn đặt hàng. Đổi vai trò (khách hàng / quản trị) không làm ở đây được vì lý do an toàn: chạy lệnh SQL trong Supabase.'),
-      el('div', { className: 'space-y-4' }, [filterForm, results]));
-    await load();
+      AdminTabBreadcrumb('customers', 'users'),
+      PageHeading('Người dùng'),
+      AdminTabs('customers', 'users'),
+      el('div', { className: 'space-y-3' }, [toolbar, list.element]));
+    await list.load();
   },
 });

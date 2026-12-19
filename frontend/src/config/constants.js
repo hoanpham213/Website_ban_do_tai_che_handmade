@@ -5,6 +5,10 @@ export const PAGE_SIZE = 12;
 /** Trang Tồn kho: "sắp hết" khi số còn bán từ 1 đến mức này. */
 export const LOW_STOCK_THRESHOLD = 2;
 export const CHAT_MAX_LENGTH = 500;
+/** Độ dài mật khẩu tối thiểu (khớp cài đặt Supabase Auth). */
+export const MIN_PASSWORD_LENGTH = 8;
+/** Kiểm tra nhanh định dạng email trước khi gửi (Supabase kiểm tra kỹ lại). */
+export const EMAIL_PATTERN = /^\S+@\S+\.\S+$/;
 export const PRODUCT_IMAGE_BUCKET = 'product-images';
 
 // tone: success | warning | danger | info | neutral (xem components/common/StatusBadge.js)
@@ -46,7 +50,7 @@ export const PAYMENT_STATUS = Object.freeze({
 
 export const PAYMENT_METHOD = Object.freeze({
   COD: { label: 'Thanh toán khi nhận hàng' },
-  ONLINE: { label: 'Thanh toán trực tuyến (thử nghiệm)' },
+  ONLINE: { label: 'Thanh toán trực tuyến (VNPay)', hint: 'Thẻ ATM / QR qua cổng VNPay (môi trường thử nghiệm).' },
 });
 
 export const PRODUCT_STATUS = Object.freeze({
@@ -77,6 +81,10 @@ export const MATERIAL_GROUPS = Object.freeze({
   go: { label: 'Gỗ', keyword: 'gỗ', page: '/materials/go.html' },
   nhua: { label: 'Nhựa', keyword: 'nhựa', page: '/materials/nhua.html' },
 });
+
+// API danh sách tỉnh / thành phố và phường / xã (2 cấp) cho form địa chỉ. Dữ liệu công khai, không cần khóa.
+// Đổi sang dịch vụ khác: sửa URL này và services/locations.js.
+export const LOCATION_API_URL = 'https://provinces.open-api.vn/api/v2';
 
 export const SORT_OPTIONS = Object.freeze([
   { value: 'newest', label: 'Mới nhất' },

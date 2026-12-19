@@ -14,13 +14,15 @@ const TONE_CLASSES = {
   neutral: 'bg-stone-100 text-stone-700',
 };
 
-/** statusMap: ORDER_STATUS hoặc PAYMENT_STATUS trong config/constants.js */
+/** Nhãn nhỏ bo tròn. tone: success | warning | danger | info | neutral */
+export function Badge({ text, tone = 'neutral' }) {
+  return el('span', { className: `inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${TONE_CLASSES[tone]}`, text });
+}
+
+/** Nhãn trạng thái theo bảng tra. statusMap: ORDER_STATUS, PAYMENT_STATUS... trong config/constants.js */
 export function StatusBadge({ status, statusMap }) {
   const meta = statusMap[status] ?? { label: status, tone: 'neutral' };
-  return el('span', {
-    className: `inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${TONE_CLASSES[meta.tone]}`,
-    text: meta.label,
-  });
+  return Badge({ text: meta.label, tone: meta.tone });
 }
 
 /** Phân trang đơn giản: Trước / Trang x/y / Sau */

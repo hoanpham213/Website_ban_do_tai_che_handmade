@@ -1,14 +1,12 @@
 import { el } from '../../lib/dom.js';
-import { toUserMessage } from '../../lib/errors.js';
-import { formatPrice } from '../../lib/format.js';
 import { PRODUCT_STATUS } from '../../config/constants.js';
 import { setProductStatus, adjustStock } from '../../services/admin.js';
-import { StatusBadge } from '../common/Display.js';
-import { Button, runWithLoading } from '../ui/Button.js';
-import { FormField } from '../ui/FormField.js';
+import { Button, runAction } from '../ui/Button.js';
 import { showToast } from '../ui/Toast.js';
 import { confirmDialog } from '../common/ConfirmDialog.js';
-import { CARD_CLASS, SectionTitle } from './fields.js';
+import { CONTROL_CLASS } from './fields.js';
+import { Section } from '../ui/Section.js';
+import { one } from '../../lib/format.js';
 
 // Chỉ để quyết định hiện nút nào. Database (trigger validate_product) mới là nơi kiểm tra thật.
 const TRANSITIONS = {
@@ -28,7 +26,6 @@ const TRANSITIONS = {
   ARCHIVED: [{ to: 'DRAFT', label: 'Chuyển về bản nháp', variant: 'secondary' }],
 };
 
-const one = (value) => (Array.isArray(value) ? value[0] : value);
 
 /**
  * Khung "Trạng thái và kho": trạng thái hiện tại, điều kiện đăng bán, nút chuyển trạng thái, nhập kho.
@@ -43,9 +40,15 @@ export function ProductStatusPanel({ product, attributes, onChanged }) {
   const ready = missing.length === 0 && imageCount > 0;
   const stock = one(product.inventories) ?? { on_hand: 0, reserved: 0 };
 
-  const checkItem = (ok, text) => el('li', { className: 'flex gap-2 text-sm' }, [
-    el('span', { className: ok ? 'font-bold text-brand-700' : 'font-bold text-red-700', text: ok ? '✓' : '✗', attrs: { 'aria-hidden': 'true' } }),
-    el('span', { className: 'text-stone-700', text: `${ok ? '' : 'Chưa: '}${text}` }),
+  const checkItem = (ok, text) => el('li', {
+    className: `inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs ${ok ? 'bg-brand-100 text-brand-800' : 'bg-red-50 text-red-700'}`,
+  }, [
+    el('span', { className: 'font-bold', text: ok ? '✓' : '✗', attrs: { 'aria-hidden': 'true' } }),
+    el('span', { text: `${ok ? '' : 'Chưa: '}${text}` }),
+  ]);
+  const stat = (value, label, strong = false) => el('div', { className: 'px-2 text-center' }, [
+    el('p', { className: `text-xl font-semibold leading-7 ${strong ? 'text-brand-700' : 'text-stone-900'}`, text: String(value) }),
+    el('p', { className: 'text-xs text-stone-600', text: label }),
   ]);
 
   async function change(button, transition) {
@@ -53,15 +56,7 @@ export function ProductStatusPanel({ product, attributes, onChanged }) {
       const ok = await confirmDialog({ title: `${transition.label}?`, message: transition.confirm, confirmLabel: transition.label });
       if (!ok) return;
     }
-    runWithLoading(button, async () => {
-      try {
-        await setProductStatus(product.id, transition.to);
-        showToast(`Đã chuyển sang "${PRODUCT_STATUS[transition.to].label}"`, 'success');
-        await onChanged();
-      } catch (error) {
-        showToast(toUserMessage(error), 'error');
-      }
-    });
+    if (await runAction(button, () => setProductStatus(product.id, transition.to), { success: `Đã chuyển sang "${PRODUCT_STATUS[transition.to].label}"` })) await onChanged();
   }
 
   const actions = TRANSITIONS[product.status].map((transition) => {
@@ -73,10 +68,10 @@ export function ProductStatusPanel({ product, attributes, onChanged }) {
 
   // Nhập kho nhanh (điều chỉnh đầy đủ nằm ở mục Tồn kho)
   const canImport = !(product.sale_type === 'UNIQUE' && stock.on_hand >= 1);
-  const quantityField = FormField({ name: 'importQuantity', label: 'Nhập thêm số lượng', type: 'number', hint: product.sale_type === 'UNIQUE' ? 'Sản phẩm độc bản chỉ có tối đa 1 chiếc.' : undefined });
-  const quantityInput = quantityField.querySelector('input');
-  quantityInput.min = '1';
-  quantityInput.step = '1';
+  const quantityInput = el('input', {
+    className: CONTROL_CLASS,
+    attrs: { type: 'number', min: 1, step: 1, placeholder: 'Số lượng', 'aria-label': 'Số lượng nhập thêm' },
+  });
   const importButton = Button({ label: 'Nhập kho', variant: 'secondary' });
   importButton.addEventListener('click', () => {
     const quantity = Number(quantityInput.value);
@@ -84,37 +79,33 @@ export function ProductStatusPanel({ product, attributes, onChanged }) {
       showToast('Số lượng nhập phải là số nguyên lớn hơn 0.', 'error');
       return;
     }
-    runWithLoading(importButton, async () => {
-      try {
-        await adjustStock(product.id, 'IMPORT', quantity, 'Nhập kho từ trang quản lý sản phẩm');
-        showToast(`Đã nhập thêm ${quantity} sản phẩm`, 'success');
-        await onChanged();
-      } catch (error) {
-        showToast(toUserMessage(error), 'error');
-      }
-    });
+    runAction(importButton, () => adjustStock(product.id, 'IMPORT', quantity, 'Nhập kho từ trang quản lý sản phẩm'), { success: `Đã nhập thêm ${quantity} sản phẩm` })
+      .then((ok) => ok && onChanged());
   });
 
-  return el('section', { className: CARD_CLASS, attrs: { 'aria-labelledby': 'status-title' } }, [
-    el('div', { className: 'flex flex-wrap items-center justify-between gap-2' }, [
-      SectionTitle('Trạng thái và kho', 'status-title'),
-      StatusBadge({ status: product.status, statusMap: PRODUCT_STATUS }),
-    ]),
-    el('p', { className: 'text-sm text-stone-600', text: `${product.name} · ${formatPrice(product.price)}` }),
-    el('div', { className: 'space-y-1' }, [
-      el('p', { className: 'text-sm font-medium text-stone-700', text: 'Điều kiện để đăng bán' }),
-      el('ul', { className: 'space-y-1' }, [
-        checkItem(missing.length === 0, missing.length === 0 ? 'Đủ thuộc tính bắt buộc' : `Thuộc tính bắt buộc còn thiếu: ${missing.join(', ')}`),
-        checkItem(imageCount > 0, imageCount > 0 ? `Có ${imageCount} ảnh` : 'Có ít nhất 1 ảnh'),
+  return Section('status-title', 'Trạng thái và kho', 'box', [el('div', { className: 'space-y-3' }, [
+      el('div', { className: 'flex flex-wrap items-center gap-x-2 gap-y-1.5' }, [
+        el('span', { className: 'text-sm text-stone-600', text: 'Điều kiện đăng bán:' }),
+        el('ul', { className: 'flex flex-wrap gap-1.5', attrs: { 'aria-label': 'Điều kiện đăng bán' } }, [
+          checkItem(missing.length === 0, missing.length === 0 ? 'Đủ thuộc tính bắt buộc' : `Thuộc tính bắt buộc còn thiếu: ${missing.join(', ')}`),
+          checkItem(imageCount > 0, imageCount > 0 ? `Có ${imageCount} ảnh` : 'Có ít nhất 1 ảnh'),
+        ]),
       ]),
       !ready && ['DRAFT', 'HIDDEN'].includes(product.status)
-        ? el('p', { className: 'text-xs text-stone-500', text: 'Bổ sung rồi bấm "Lưu thay đổi" / tải ảnh; nút đăng bán sẽ sáng lên.' })
+        ? el('p', { className: 'text-xs text-stone-500', text: 'Bổ sung rồi bấm "Lưu thay đổi" hoặc tải ảnh; nút đăng bán sẽ sáng lên.' })
         : null,
-    ]),
-    el('div', { className: 'flex flex-wrap gap-2' }, actions),
-    el('div', { className: 'space-y-2 border-t border-cream-200 pt-4' }, [
-      el('p', { className: 'text-sm text-stone-700', text: `Tồn kho: ${stock.on_hand} · đang giữ cho đơn: ${stock.reserved} · còn bán: ${Math.max(0, stock.on_hand - stock.reserved)}` }),
-      canImport ? el('div', { className: 'flex flex-wrap items-end gap-2' }, [quantityField, importButton]) : null,
+      el('div', { className: 'flex flex-wrap gap-2' }, actions),
+      el('div', { className: 'grid grid-cols-3 divide-x divide-earth-300/50 rounded-xl bg-cream-100 py-2' }, [
+        stat(stock.on_hand, 'Tồn kho'),
+        stat(stock.reserved, 'Đang giữ cho đơn'),
+        stat(Math.max(0, stock.on_hand - stock.reserved), 'Còn bán', true),
+      ]),
+      canImport ? el('div', { className: 'flex flex-wrap items-center gap-2' }, [
+        el('span', { className: 'text-sm text-stone-600', text: 'Nhập thêm:' }),
+        el('div', { className: 'w-28' }, [quantityInput]), // CONTROL_CLASS có w-full nên bọc khung để ô nhỏ lại
+        importButton,
+        product.sale_type === 'UNIQUE' ? el('span', { className: 'text-xs text-stone-500', text: 'Độc bản chỉ có tối đa 1 chiếc.' }) : null,
+      ]) : null,
     ]),
   ]);
 }

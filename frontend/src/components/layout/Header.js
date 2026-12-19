@@ -4,12 +4,14 @@ import { Icon } from '../ui/Icon.js';
 import { openLoginDialog } from '../auth/LoginDialog.js';
 import logoUrl from '../../assets/logo.png';
 
-const LINK_CLASS = 'rounded-md px-2.5 py-1.5 text-sm font-medium text-brand-800 hover:bg-cream-100 aria-[current=page]:bg-brand-100 aria-[current=page]:text-brand-700';
+const LINK_CLASS = 'flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-brand-800 hover:bg-cream-100 aria-[current=page]:bg-brand-100 aria-[current=page]:text-brand-700';
 const ICON_BUTTON_CLASS = 'relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-brand-700 hover:bg-cream-200/60';
 
-// Đầu trang: nền kem rất nhạt (25%) để icon và logo vẫn nhìn rõ trên ảnh; khi cuộn xuống thì đậm hơn (50%) + làm nhòe nền.
-const HEADER_TOP = ['border-transparent', 'bg-cream-50/70', 'backdrop-blur-sm'];
-const HEADER_SCROLLED = ['border-cream-200', 'bg-cream-50/85', 'backdrop-blur-md'];
+// Header trong suốt; logo, icon, chữ phát sáng (class header-glow trong styles/main.css) để không lẫn vào ảnh banner.
+// Khi cuộn xuống: vẫn gần như trong suốt, chỉ làm nhòe nhẹ nội dung phía sau để chữ không chồng lên chữ.
+// Không có đường viền dưới (header trong suốt nên viền sẽ thành một vạch kẻ ngang thừa trên ảnh).
+const HEADER_TOP = ['bg-transparent'];
+const HEADER_SCROLLED = ['bg-cream-50/20', 'backdrop-blur-md'];
 
 /** Link đang mở: so đường dẫn cùng ?line= và ?material= (để phân biệt các mục con của Sản phẩm). */
 function isCurrent(href) {
@@ -22,8 +24,15 @@ function isCurrent(href) {
     && param(target.search, 'material') === param(here.search, 'material');
 }
 
-const linkAttrs = (href) => ({ href, 'aria-current': isCurrent(href) ? 'page' : null });
-const links = (items) => items.map((item) => el('a', { className: LINK_CLASS, text: item.label, attrs: linkAttrs(item.href) }));
+/** Sang trang Sản phẩm với từ khóa tìm kiếm (trống = tất cả sản phẩm). */
+const goSearch = (keyword) => window.location.assign(keyword ? `/products.html?q=${encodeURIComponent(keyword)}` : '/products.html');
+const currentKeyword = () => new URLSearchParams(window.location.search).get('q') ?? '';
+
+// paths: mục menu gồm nhiều trang (vd. Sản phẩm = danh sách, tồn kho, danh mục) thì sáng lên ở mọi trang đó.
+const linkAttrs = (href, paths) => ({ href, 'aria-current': (paths ? paths.includes(window.location.pathname) : isCurrent(href)) ? 'page' : null });
+// Nội dung một mục menu: icon (nếu có) rồi chữ. Icon chỉ để gợi ý, chữ vẫn luôn hiện.
+const linkBody = (label, icon) => [icon ? Icon({ name: icon, className: 'w-4 shrink-0 text-center text-brand-500' }) : null, el('span', { text: label })];
+const links = (items) => items.map((item) => el('a', { className: LINK_CLASS, attrs: linkAttrs(item.href, item.paths) }, linkBody(item.label, item.icon)));
 
 /**
  * Popup mở bằng một nút. Đóng khi: bấm lại nút, bấm ra ngoài, nhấn Esc, chọn một link,
@@ -60,12 +69,12 @@ function PopupMenu({ id, label, buttonContent, items, align = 'left', widthClass
   return { element, button };
 }
 
-/** Mục có mục con (Sản phẩm → Giấy, Thủy tinh, Gỗ, Nhựa): xổ xuống ngay bên dưới, mũi tên bên phải để thu/mở. */
+/** Mục có mục con (Sản phẩm → Giấy, Thủy tinh, Gỗ, Nhựa): mặc định thu gọn, mũi tên bên phải để mở/thu. */
 function MenuGroup(item, groupId) {
-  const list = el('div', { className: 'ml-2 flex flex-col border-l border-cream-200 pl-1', attrs: { id: groupId } }, links(item.children));
+  const list = el('div', { className: 'ml-2 hidden flex-col border-l border-cream-200 pl-1', attrs: { id: groupId } }, links(item.children));
   const toggle = el('button', {
     className: `${ICON_BUTTON_CLASS} min-h-8 min-w-8 text-sm aria-expanded:[&>i]:rotate-180`,
-    attrs: { type: 'button', 'aria-expanded': 'true', 'aria-controls': groupId, 'aria-label': `Thu gọn hoặc mở ${item.label}` },
+    attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': groupId, 'aria-label': `Thu gọn hoặc mở ${item.label}` },
     on: {
       click: () => {
         const open = toggle.getAttribute('aria-expanded') !== 'true';
@@ -75,9 +84,11 @@ function MenuGroup(item, groupId) {
       },
     },
   }, [Icon({ name: 'chevron', className: 'text-xs transition-transform' })]);
+  // Cả hàng (chữ + mũi tên) là một viên nền chung: tô sáng khi đang ở trang này hoặc khi rê chuột
+  const rowAttrs = linkAttrs(item.href);
   return el('div', {}, [
-    el('div', { className: 'flex items-center' }, [
-      el('a', { className: `${LINK_CLASS} flex-1`, text: item.label, attrs: linkAttrs(item.href) }),
+    el('div', { className: 'flex items-center rounded-md hover:bg-cream-100 aria-[current=page]:bg-brand-100', attrs: { 'aria-current': rowAttrs['aria-current'] } }, [
+      el('a', { className: 'flex flex-1 items-center gap-2.5 px-2.5 py-1.5 text-sm font-medium text-brand-800 aria-[current=page]:text-brand-700', attrs: rowAttrs }, linkBody(item.label, item.icon)),
       toggle,
     ]),
     list,
@@ -89,10 +100,9 @@ function MenuGroup(item, groupId) {
  * Đóng khi nhấn Esc hoặc bấm ra ngoài lúc ô còn trống. Có từ khóa + Enter (hoặc bấm lại kính lúp) → sang trang Sản phẩm.
  */
 function ExpandingSearch() {
-  const current = new URLSearchParams(window.location.search).get('q') ?? '';
   const input = el('input', {
     className: 'w-0 min-w-0 bg-transparent text-sm text-brand-800 opacity-0 outline-none transition-all duration-200 placeholder:text-brand-500',
-    attrs: { id: 'site-search', type: 'search', name: 'q', value: current, placeholder: 'Tìm sản phẩm...', 'aria-label': 'Tìm sản phẩm', maxlength: 100, autocomplete: 'off', tabindex: '-1' },
+    attrs: { id: 'site-search', type: 'search', name: 'q', value: currentKeyword(), placeholder: 'Tìm sản phẩm...', 'aria-label': 'Tìm sản phẩm', maxlength: 100, autocomplete: 'off', tabindex: '-1' },
   });
   const button = el('button', {
     className: ICON_BUTTON_CLASS,
@@ -123,8 +133,7 @@ function ExpandingSearch() {
   });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const keyword = input.value.trim();
-    window.location.assign(keyword ? `/products.html?q=${encodeURIComponent(keyword)}` : '/products.html');
+    goSearch(input.value.trim());
   });
   document.addEventListener('click', (event) => { if (isOpen() && !input.value.trim() && !form.contains(event.target)) setOpen(false); });
   document.addEventListener('keydown', (event) => {
@@ -140,7 +149,7 @@ function ExpandingSearch() {
 function MobileSearch() {
   const input = el('input', {
     className: 'min-h-11 w-full min-w-0 bg-transparent px-4 text-sm text-brand-800 outline-none placeholder:text-brand-500',
-    attrs: { type: 'search', name: 'q', value: new URLSearchParams(window.location.search).get('q') ?? '', placeholder: 'Tìm sản phẩm...', 'aria-label': 'Tìm sản phẩm', maxlength: 100, autocomplete: 'off' },
+    attrs: { type: 'search', name: 'q', value: currentKeyword(), placeholder: 'Tìm sản phẩm...', 'aria-label': 'Tìm sản phẩm', maxlength: 100, autocomplete: 'off' },
   });
   const row = el('form', {
     className: 'page-container hidden pb-2 sm:hidden',
@@ -148,8 +157,7 @@ function MobileSearch() {
     on: {
       submit: (event) => {
         event.preventDefault();
-        const keyword = input.value.trim();
-        window.location.assign(keyword ? `/products.html?q=${encodeURIComponent(keyword)}` : '/products.html');
+        goSearch(input.value.trim());
       },
     },
   }, [
@@ -190,7 +198,7 @@ export function Header({ profile, cartCount = 0, onSignOut, area = 'shop', overl
   const menuItems = isShop
     ? SITE.menu.map((item, index) => {
         if (item.children) return MenuGroup(item, `menu-group-${index}`);
-        if (item.key === 'cart') return el('a', { className: LINK_CLASS, attrs: linkAttrs(item.href) }, [cartLabel]);
+        if (item.key === 'cart') return el('a', { className: LINK_CLASS, attrs: linkAttrs(item.href) }, [Icon({ name: item.icon, className: 'w-4 shrink-0 text-center text-brand-500' }), cartLabel]);
         return links([item])[0];
       })
     : links(SITE.adminNav);
@@ -216,26 +224,25 @@ export function Header({ profile, cartCount = 0, onSignOut, area = 'shop', overl
 
   // --- Người dùng (phải)
   const signOutItem = el('button', {
-    className: `${LINK_CLASS} text-left`, text: 'Đăng xuất',
+    className: `${LINK_CLASS} text-left`,
     attrs: { type: 'button', 'data-close': true }, on: { click: onSignOut },
-  });
+  }, linkBody('Đăng xuất', 'logout'));
   let userControl;
   if (!profile) {
     // Khách: bấm icon mở thẳng form đăng nhập (hộp thoại), không qua menu chọn
-    const loginButton = el('button', {
+    userControl = el('button', {
       className: ICON_BUTTON_CLASS,
       attrs: { type: 'button', 'aria-label': 'Đăng nhập', 'aria-haspopup': 'dialog' },
       on: { click: openLoginDialog },
     }, [Icon({ name: 'user', className: 'text-xl' })]);
-    userControl = loginButton;
   } else {
     const userItems = isShop
       ? [
         ...links(SITE.accountNav),
-        ...(profile.role === 'ADMIN' ? links([{ label: 'Quản trị', href: '/admin/' }]) : []),
+        ...(profile.role === 'ADMIN' ? links([{ label: 'Quản trị', href: '/admin/', icon: 'gear' }]) : []),
         signOutItem,
       ]
-      : [...links([{ label: 'Về cửa hàng', href: '/' }]), signOutItem];
+      : [...links([{ label: 'Về cửa hàng', href: '/', icon: 'store' }]), signOutItem];
     userControl = PopupMenu({
       id: 'user-menu',
       label: 'Tài khoản',
@@ -252,7 +259,7 @@ export function Header({ profile, cartCount = 0, onSignOut, area = 'shop', overl
     attrs: { href: isShop ? '/' : '/admin/', 'aria-label': `${SITE.name} – ${isShop ? 'Trang chủ' : 'Trang quản trị'}` },
   }, [el('img', { className: 'h-9 w-auto sm:h-10', attrs: { src: logoUrl, alt: SITE.name, width: 104, height: 36 } })]);
 
-  const element = el('header', { className: `sticky top-0 z-40 border-b transition-colors duration-200 ${overlay ? '-mb-[61px] ' : ''}${HEADER_TOP.join(' ')}` }, [
+  const element = el('header', { className: `header-glow sticky top-0 z-40 transition-colors duration-200 ${HEADER_TOP.join(' ')}` }, [
     el('div', { className: 'page-container grid grid-cols-[1fr_auto_1fr] items-center gap-2 py-2' }, [
       el('div', { className: 'flex min-w-0 items-center gap-1' }, [navMenu.element, mobileSearch?.button, desktopSearch]),
       logo,
@@ -268,6 +275,13 @@ export function Header({ profile, cartCount = 0, onSignOut, area = 'shop', overl
   };
   window.addEventListener('scroll', updateBackground, { passive: true });
   updateBackground();
+
+  // overlay: kéo phần nội dung bên dưới lên đúng bằng chiều cao header (đo thật, không ghi cứng số px),
+  // để banner nằm sát mép trên màn hình phía sau header trong suốt.
+  if (overlay) {
+    const syncOverlap = () => { element.style.marginBottom = `-${element.offsetHeight}px`; };
+    new ResizeObserver(syncOverlap).observe(element);
+  }
 
   return {
     element,

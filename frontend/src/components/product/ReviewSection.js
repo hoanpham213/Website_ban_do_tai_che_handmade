@@ -1,8 +1,8 @@
-import { el, render } from '../../lib/dom.js';
-import { toUserMessage } from '../../lib/errors.js';
+import { el } from '../../lib/dom.js';
 import { formatDate } from '../../lib/format.js';
 import { getProductReviews } from '../../services/products.js';
-import { LoadingSkeleton, EmptyState, ErrorState } from '../common/States.js';
+import { LoadingSkeleton, loadInto } from '../common/States.js';
+import { SectionHeading } from '../common/SectionHeading.js';
 
 const MAX_RATING = 5;
 const REVIEW_LIMIT = 50; // khớp limit của hàm get_product_reviews
@@ -22,23 +22,20 @@ export function StarRating({ rating, className = '' }) {
  * Chỉ hiển thị đánh giá khách đã nhận hàng (database kiểm tra, xem get_product_reviews).
  */
 export function ReviewSection({ productId }) {
-  const body = el('div', { className: 'mt-4' });
+  const body = el('div', { className: 'mx-auto max-w-3xl' });
   const section = el('section', { attrs: { 'aria-labelledby': 'reviews-title' } }, [
-    el('h2', { className: 'text-xl font-semibold text-stone-900', text: 'Đánh giá của khách hàng', attrs: { id: 'reviews-title' } }),
+    SectionHeading({ id: 'reviews-title', title: 'Đánh giá của khách hàng' }),
     body,
   ]);
 
-  async function load() {
-    render(body, LoadingSkeleton({ count: 2 }));
-    try {
-      const reviews = await getProductReviews(productId);
-      if (reviews.length === 0) {
-        render(body, EmptyState({ title: 'Chưa có đánh giá', message: 'Đánh giá xuất hiện sau khi khách nhận được hàng.' }));
-        return;
-      }
+  loadInto(body, {
+    load: () => getProductReviews(productId),
+    skeleton: () => LoadingSkeleton({ count: 2 }),
+    empty: { title: 'Chưa có đánh giá', message: 'Đánh giá xuất hiện sau khi khách nhận được hàng.' },
+    draw: (reviews) => {
       const average = reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length;
       const countText = reviews.length >= REVIEW_LIMIT ? `${REVIEW_LIMIT} đánh giá gần nhất` : `${reviews.length} đánh giá`;
-      render(body,
+      return [
         el('p', { className: 'mb-4 flex items-center gap-2 text-sm text-stone-600' }, [
           el('span', { className: 'text-2xl font-bold text-stone-900', text: average.toFixed(1) }),
           StarRating({ rating: average, className: 'text-lg' }),
@@ -53,12 +50,9 @@ export function ReviewSection({ productId }) {
             el('span', { className: 'text-xs text-stone-500', text: formatDate(review.created_at) }),
           ]),
           review.comment ? el('p', { className: 'mt-2 whitespace-pre-line text-stone-700', text: review.comment }) : null,
-        ]))));
-    } catch (error) {
-      render(body, ErrorState({ message: toUserMessage(error), onRetry: load }));
-    }
-  }
-
-  load();
+        ]))),
+      ];
+    },
+  })();
   return section;
 }

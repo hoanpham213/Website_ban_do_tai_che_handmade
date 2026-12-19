@@ -1,82 +1,97 @@
 import { initPage, PageHeading } from '../../app.js';
+import { AdminTabs, AdminTabBreadcrumb } from '../../components/admin/AdminTabs.js';
 import { el, render } from '../../lib/dom.js';
-import { toUserMessage } from '../../lib/errors.js';
 import { formatDateTime } from '../../lib/format.js';
 import { listAdminReviews, setReviewVisible } from '../../services/admin.js';
-import { PAGE_SIZE } from '../../config/constants.js';
-import { LoadingSkeleton, EmptyState, ErrorState } from '../../components/common/States.js';
-import { Pagination } from '../../components/common/Display.js';
-import { Button, runWithLoading } from '../../components/ui/Button.js';
-import { showToast } from '../../components/ui/Toast.js';
+import { Badge } from '../../components/common/Display.js';
+import { AdminList } from '../../components/admin/AdminList.js';
+import { runAction, PillButton } from '../../components/ui/Button.js';
 import { StarRating } from '../../components/product/ReviewSection.js';
-import { SelectControl, CONTROL_CLASS } from '../../components/admin/fields.js';
+import { SearchToolbar } from '../../components/admin/AdminToolbar.js';
 
 const VISIBILITY_OPTIONS = [
+  { value: '', label: 'Hiện và ẩn' },
   { value: 'visible', label: 'Đang hiện' },
   { value: 'hidden', label: 'Đang ẩn' },
 ];
-const RATING_OPTIONS = [5, 4, 3, 2, 1].map((n) => ({ value: String(n), label: `${n} sao` }));
+const RATING_OPTIONS = [{ value: '', label: 'Mọi số sao' }, ...[5, 4, 3, 2, 1].map((n) => ({ value: String(n), label: `${n} sao` }))];
+const LONG_COMMENT = 180; // dài hơn mức này thì thu gọn, có nút xem đầy đủ
 
-const badge = (visible) => el('span', {
-  className: `inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${visible ? 'bg-brand-100 text-brand-800' : 'bg-stone-100 text-stone-700'}`,
-  text: visible ? 'Đang hiện' : 'Đang ẩn',
-});
+const badge = (visible) => Badge({ text: visible ? 'Đang hiện' : 'Đang ẩn', tone: visible ? 'success' : 'neutral' });
+
+// Nhận xét dài được thu gọn 4 dòng để các thẻ không cao thấp lệch nhau; bấm "Xem đầy đủ" để đọc hết
+function Comment(text) {
+  if (!text) return el('p', { className: 'text-sm italic text-stone-500', text: 'Không có nhận xét.' });
+  const paragraph = el('p', { className: `whitespace-pre-line break-words text-sm text-stone-700 ${text.length > LONG_COMMENT ? 'line-clamp-4' : ''}`, text });
+  if (text.length <= LONG_COMMENT) return paragraph;
+  const toggle = el('button', {
+    className: 'cursor-pointer text-sm font-medium text-brand-700 hover:underline',
+    text: 'Xem đầy đủ', attrs: { type: 'button', 'aria-expanded': 'false' },
+    on: {
+      click: () => {
+        const expanded = paragraph.classList.toggle('line-clamp-4') === false;
+        toggle.textContent = expanded ? 'Thu gọn' : 'Xem đầy đủ';
+        toggle.setAttribute('aria-expanded', String(expanded));
+      },
+    },
+  });
+  return el('div', { className: 'space-y-1' }, [paragraph, toggle]);
+}
 
 initPage({
   title: 'Đánh giá',
   access: 'admin',
   render: async (main) => {
-    const state = { page: 1, visibility: '', rating: null, keyword: '' };
-    const results = el('div', { className: 'space-y-4' });
-
-    const keywordInput = el('input', {
-      className: CONTROL_CLASS,
-      attrs: { type: 'search', name: 'q', placeholder: 'Tìm theo tên sản phẩm...', 'aria-label': 'Tên sản phẩm', maxlength: 100 },
+    const list = AdminList({
+      state: { page: 1, visibility: '', rating: null, keyword: '' },
+      fetch: listAdminReviews,
+      renderItem: (review) => ReviewCard(review),
+      unit: 'đánh giá',
+      emptyText: 'Chưa có đánh giá nào.',
+      filteredEmptyText: 'Không có đánh giá phù hợp. Thử bỏ bớt bộ lọc.',
+      isFiltered: (state) => Boolean(state.visibility || state.rating || state.keyword),
+      gridClass: 'grid grid-cols-1 gap-4 lg:grid-cols-2',
+      skeletonCount: 3,
     });
-    const visibilitySelect = SelectControl({ id: 'filter-visibility', name: 'visibility', placeholder: 'Hiện và ẩn', options: VISIBILITY_OPTIONS });
-    const ratingSelect = SelectControl({ id: 'filter-rating', name: 'rating', placeholder: 'Mọi số sao', options: RATING_OPTIONS });
-    visibilitySelect.setAttribute('aria-label', 'Hiển thị');
-    ratingSelect.setAttribute('aria-label', 'Số sao');
+    const { apply } = list;
 
-    const apply = (changes) => { Object.assign(state, changes); load(); };
-    visibilitySelect.addEventListener('change', () => apply({ visibility: visibilitySelect.value, page: 1 }));
-    ratingSelect.addEventListener('change', () => apply({ rating: Number(ratingSelect.value) || null, page: 1 }));
-    const filterForm = el('form', {
-      className: 'grid gap-3 sm:grid-cols-[1fr_11rem_11rem]', attrs: { role: 'search' },
-      on: { submit: (event) => { event.preventDefault(); apply({ keyword: keywordInput.value.trim(), page: 1 }); } },
-    }, [keywordInput, visibilitySelect, ratingSelect]);
+    const toolbar = SearchToolbar({
+      placeholder: 'Tìm theo tên sản phẩm...',
+      ariaLabel: 'Tìm theo tên sản phẩm',
+      debounce: 300,
+      onSearch: (keyword) => apply({ keyword }),
+      filters: [
+        { ariaLabel: 'Hiển thị', value: '', options: VISIBILITY_OPTIONS, onChange: (visibility) => apply({ visibility }) },
+        { ariaLabel: 'Số sao', value: '', options: RATING_OPTIONS, onChange: (value) => apply({ rating: Number(value) || null }) },
+      ],
+    });
 
-    function ReviewRow(review) {
+    function ReviewCard(review) {
       const item = review.order_items;
       const order = item?.orders;
       const customer = order?.profiles;
-      const toggle = Button({ label: review.is_visible ? 'Ẩn' : 'Hiện lại', variant: review.is_visible ? 'ghost' : 'secondary', className: 'text-sm' });
-      toggle.addEventListener('click', () => runWithLoading(toggle, async () => {
-        try {
-          await setReviewVisible(review.id, !review.is_visible);
-          showToast(review.is_visible ? 'Đã ẩn đánh giá' : 'Đã hiện lại đánh giá', 'success');
-          await load();
-        } catch (error) {
-          showToast(toUserMessage(error), 'error');
-        }
-      }));
+      const toggle = PillButton({
+        label: review.is_visible ? 'Ẩn' : 'Hiện lại',
+        ariaLabel: `${review.is_visible ? 'Ẩn' : 'Hiện lại'} đánh giá của ${customer?.full_name || customer?.email || 'khách'}`,
+        onClick: async () => {
+          if (await runAction(toggle, () => setReviewVisible(review.id, !review.is_visible), { success: review.is_visible ? 'Đã ẩn đánh giá' : 'Đã hiện lại đánh giá' })) list.load();
+        },
+      });
 
-      return el('li', { className: 'space-y-2 rounded-xl bg-white p-4 shadow-sm ring-1 ring-cream-200' }, [
-        el('div', { className: 'flex flex-wrap items-center gap-2' }, [
-          StarRating({ rating: review.rating }),
+      return el('li', { className: 'flex flex-col gap-3 rounded-2xl border border-earth-300/70 bg-cream-50/70 p-4 shadow-sm transition hover:shadow-md' }, [
+        el('div', { className: 'flex items-center justify-between gap-2' }, [
+          StarRating({ rating: review.rating, className: 'text-lg' }),
           badge(review.is_visible),
-          el('a', {
-            className: 'min-w-0 flex-1 truncate text-sm font-medium text-stone-900 hover:text-brand-700',
-            text: item?.product_name ?? '—',
-            attrs: { href: item ? `/admin/products.html?id=${item.product_id}` : '#' },
-          }),
         ]),
-        review.comment
-          ? el('p', { className: 'whitespace-pre-line text-sm text-stone-700', text: review.comment })
-          : el('p', { className: 'text-sm italic text-stone-500', text: 'Không có nhận xét.' }),
-        el('div', { className: 'flex flex-wrap items-center justify-between gap-2' }, [
+        el('a', {
+          className: 'line-clamp-1 text-base font-medium text-stone-900 hover:text-brand-700',
+          text: item?.product_name ?? '—',
+          attrs: { href: item ? `/admin/products.html?id=${item.product_id}` : '#' },
+        }),
+        Comment(review.comment),
+        el('div', { className: 'mt-auto flex items-center justify-between gap-2' }, [
           el('p', {
-            className: 'text-xs text-stone-500',
+            className: 'min-w-0 text-xs text-stone-500',
             text: [customer?.full_name || customer?.email, order?.order_code ? `đơn ${order.order_code}` : null, formatDateTime(review.created_at)].filter(Boolean).join(' · '),
           }),
           toggle,
@@ -84,30 +99,11 @@ initPage({
       ]);
     }
 
-    let requestId = 0; // bỏ kết quả cũ khi đổi bộ lọc liên tục
-    async function load() {
-      const current = ++requestId;
-      render(results, LoadingSkeleton({ count: 3 }));
-      try {
-        const { items, total } = await listAdminReviews(state);
-        if (current !== requestId) return;
-        const filtered = state.visibility || state.rating || state.keyword;
-        render(results, items.length === 0
-          ? EmptyState({ title: filtered ? 'Không có đánh giá phù hợp' : 'Chưa có đánh giá nào', message: filtered ? 'Thử bỏ bớt bộ lọc.' : undefined })
-          : el('div', { className: 'space-y-4' }, [
-              el('p', { className: 'text-sm text-stone-600', text: `${total} đánh giá` }),
-              el('ul', { className: 'space-y-3' }, items.map(ReviewRow)),
-              Pagination({ page: state.page, total, pageSize: PAGE_SIZE, onChange: (page) => apply({ page }) }),
-            ]));
-      } catch (error) {
-        if (current !== requestId) return;
-        render(results, ErrorState({ message: toUserMessage(error), onRetry: load }));
-      }
-    }
-
     render(main,
-      PageHeading('Đánh giá', 'Đánh giá bị ẩn không hiện ở trang sản phẩm và không tính vào điểm trung bình; người viết vẫn thấy kèm ghi chú "đang được cửa hàng ẩn". Không sửa hay xóa được nội dung đánh giá của khách.'),
-      el('div', { className: 'space-y-4' }, [filterForm, results]));
-    await load();
+      AdminTabBreadcrumb('customers', 'reviews'),
+      PageHeading('Đánh giá'),
+      AdminTabs('customers', 'reviews'),
+      el('div', { className: 'space-y-3' }, [toolbar, list.element]));
+    await list.load();
   },
 });

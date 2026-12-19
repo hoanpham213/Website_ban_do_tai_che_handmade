@@ -26,10 +26,5 @@ export function formatDateTime(value) {
   return date && !Number.isNaN(date.getTime()) ? dateTimeFormatter.format(date) : '—';
 }
 
-export function formatWeight(grams) {
-  const number = Number(grams);
-  if (!Number.isFinite(number) || number <= 0) return '—';
-  return number >= 1000
-    ? `${(number / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} kg`
-    : `${number.toLocaleString('vi-VN')} g`;
-}
+/** Bảng liên kết 1-1 (thanh toán của đơn, tồn kho của sản phẩm) Supabase trả về khi là mảng, khi là object: lấy một dòng. */
+export const one = (value) => (Array.isArray(value) ? value[0] : value);

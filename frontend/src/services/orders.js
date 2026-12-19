@@ -1,6 +1,7 @@
 // Đơn hàng của khách. Tạo / hủy đơn CHỈ qua hàm RPC (database tính giá, giữ hàng).
 // Đọc đơn: RLS chỉ trả đơn của người đang đăng nhập.
 import { supabase } from '../lib/supabase.js';
+import { invokeFunction } from './functions.js';
 import { PAGE_SIZE } from '../config/constants.js';
 import { emit, EVENTS } from '../lib/events.js';
 
@@ -10,22 +11,24 @@ export async function getShippingFee() {
   return Number(data.shipping_fee);
 }
 
-/** expectedTotal: tổng tiền đang hiển thị; database từ chối nếu không khớp (PRICE_CHANGED). */
-export async function placeOrder({ addressId, paymentMethod, expectedTotal, customerNote }) {
+/** expectedTotal: tổng tiền đang hiển thị; database từ chối nếu không khớp (PRICE_CHANGED).
+ *  cartItemIds: id các dòng giỏ được chọn; chỉ các dòng này được đặt và bị xóa khỏi giỏ. */
+export async function placeOrder({ addressId, paymentMethod, expectedTotal, customerNote, cartItemIds }) {
   const { data, error } = await supabase.rpc('place_order', {
     p_address_id: addressId,
     p_payment_method: paymentMethod,
     p_expected_total: expectedTotal,
     p_customer_note: customerNote || null,
+    p_cart_item_ids: cartItemIds,
   });
   if (error) throw error;
   emit(EVENTS.CART_CHANGED);
   return data[0]; // { order_id, order_code, total_amount, payment_deadline }
 }
 
+/** Tạo link thanh toán trực tuyến (VNPay) cho đơn; trả về URL để chuyển khách tới. */
 export async function startOnlinePayment(orderCode) {
-  const { data, error } = await supabase.functions.invoke('payment-create', { body: { orderCode } });
-  if (error) throw error;
+  const data = await invokeFunction('payment-create', { orderCode });
   return data.paymentUrl;
 }
 
@@ -45,6 +48,7 @@ export async function listMyOrders(page = 1) {
     .from('orders')
     .select('order_code, status, total_amount, created_at, payments ( method, status )', { count: 'exact' })
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false }) // phụ: giữ thứ tự cố định khi nhiều đơn cùng thời điểm
     .range(from, from + PAGE_SIZE - 1);
   if (error) throw error;
   return { items: data, total: count ?? 0 };

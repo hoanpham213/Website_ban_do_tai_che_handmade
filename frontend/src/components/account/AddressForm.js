@@ -1,28 +1,28 @@
 import { el } from '../../lib/dom.js';
-import { FormField, setFieldError, clearFormErrors } from '../ui/FormField.js';
-import { Button, runWithLoading } from '../ui/Button.js';
-import { toUserMessage } from '../../lib/errors.js';
+import { FormField, FormError, checkFields, submitForm } from '../ui/FormField.js';
+import { Button } from '../ui/Button.js';
+import { LocationFields } from './LocationFields.js';
 
 // Phải khớp CHECK của bảng addresses (supabase/migrations/..._schema.sql)
 export const PHONE_PATTERN = /^[0-9+ ]{8,15}$/;
 
 /**
  * Form thêm / sửa địa chỉ giao hàng. Dùng ở trang Tài khoản và trang Thanh toán.
- * Địa chỉ theo 2 cấp hành chính: Tỉnh/Thành phố và Phường/Xã.
+ * Địa chỉ theo 2 cấp hành chính: Tỉnh/Thành phố và Phường/Xã (chọn từ danh sách, xem LocationFields).
  * @param {{ initial?: object, submitLabel?: string,
  *           onSubmit: (address: { recipientName, recipientPhone, province, ward, streetAddress }) => Promise<void>,
  *           onCancel?: Function }} props
  */
 export function AddressForm({ initial = {}, submitLabel = 'Lưu địa chỉ', onSubmit, onCancel }) {
-  const formError = el('p', { className: 'text-sm text-red-700', attrs: { role: 'alert' } });
+  const formError = FormError({ collapse: false });
   const submit = Button({ label: submitLabel, type: 'submit' });
+  const location = LocationFields({ initial });
 
   const form = el('form', { className: 'space-y-3', attrs: { novalidate: true } }, [
-    el('div', { className: 'grid gap-3 sm:grid-cols-2' }, [
+    el('div', { className: 'grid grid-cols-1 gap-3 sm:grid-cols-2' }, [
       FormField({ name: 'recipientName', label: 'Người nhận', required: true, autocomplete: 'name', maxLength: 100, value: initial.recipient_name ?? '' }),
       FormField({ name: 'recipientPhone', label: 'Số điện thoại', type: 'tel', required: true, autocomplete: 'tel', maxLength: 15, value: initial.recipient_phone ?? '' }),
-      FormField({ name: 'province', label: 'Tỉnh / Thành phố', required: true, autocomplete: 'address-level1', maxLength: 100, value: initial.province ?? '' }),
-      FormField({ name: 'ward', label: 'Phường / Xã', required: true, autocomplete: 'address-level2', maxLength: 100, value: initial.ward ?? '' }),
+      location.element,
     ]),
     FormField({ name: 'streetAddress', label: 'Số nhà, tên đường', required: true, autocomplete: 'street-address', maxLength: 255, value: initial.street_address ?? '' }),
     formError,
@@ -34,35 +34,22 @@ export function AddressForm({ initial = {}, submitLabel = 'Lưu địa chỉ', o
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    clearFormErrors(form);
-    formError.textContent = '';
     const address = {
       recipientName: form.recipientName.value.trim(),
       recipientPhone: form.recipientPhone.value.trim(),
-      province: form.province.value.trim(),
-      ward: form.ward.value.trim(),
+      ...location.read(),
       streetAddress: form.streetAddress.value.trim(),
     };
+    const verb = location.isSelectMode() ? 'chọn' : 'nhập';
+    if (!checkFields(form, [
+      ['recipientName', !address.recipientName, 'Vui lòng nhập tên người nhận.'],
+      ['recipientPhone', !PHONE_PATTERN.test(address.recipientPhone), 'Số điện thoại gồm 8–15 chữ số.'],
+      ['province', !address.province, `Vui lòng ${verb} tỉnh / thành phố.`],
+      ['ward', !address.ward, `Vui lòng ${verb} phường / xã.`],
+      ['streetAddress', !address.streetAddress, 'Vui lòng nhập địa chỉ.'],
+    ])) return;
 
-    let valid = true;
-    const require = (name, message) => { if (!address[name]) { setFieldError(form, name, message); valid = false; } };
-    require('recipientName', 'Vui lòng nhập tên người nhận.');
-    require('province', 'Vui lòng nhập tỉnh / thành phố.');
-    require('ward', 'Vui lòng nhập phường / xã.');
-    require('streetAddress', 'Vui lòng nhập địa chỉ.');
-    if (!PHONE_PATTERN.test(address.recipientPhone)) {
-      setFieldError(form, 'recipientPhone', 'Số điện thoại gồm 8–15 chữ số.');
-      valid = false;
-    }
-    if (!valid) return;
-
-    runWithLoading(submit, async () => {
-      try {
-        await onSubmit(address);
-      } catch (error) {
-        formError.textContent = toUserMessage(error);
-      }
-    }, 'Đang lưu...');
+    submitForm(submit, formError, () => onSubmit(address), { busy: 'Đang lưu...' });
   });
 
   return form;

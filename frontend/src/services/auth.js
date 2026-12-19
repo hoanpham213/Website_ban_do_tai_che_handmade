@@ -76,14 +76,26 @@ export async function getCurrentProfile() {
   return data;
 }
 
-export async function updateProfile({ fullName, phone }) {
+/** Tên đăng nhập hiển thị của người đang đăng nhập (null nếu chưa đặt). Cột `username`: xem migration 20261011000013. */
+export async function getMyUsername() {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const userId = sessionData.session?.user?.id;
+  if (!userId) throw new Error('NOT_AUTHENTICATED');
+
+  const { data, error } = await supabase.from('profiles').select('username').eq('id', userId).single();
+  if (error) throw error;
+  return data.username;
+}
+
+/** @param {{ fullName: string, phone?: string, username?: string }} profile  username rỗng = bỏ tên đăng nhập */
+export async function updateProfile({ fullName, phone, username }) {
   const { data: sessionData } = await supabase.auth.getSession();
   const userId = sessionData.session?.user?.id;
   if (!userId) throw new Error('NOT_AUTHENTICATED');
 
   const { error } = await supabase
     .from('profiles')
-    .update({ full_name: fullName.trim(), phone: phone?.trim() || null })
+    .update({ full_name: fullName.trim(), phone: phone?.trim() || null, username: username?.trim().toLowerCase() || null })
     .eq('id', userId);
   if (error) throw error;
 }

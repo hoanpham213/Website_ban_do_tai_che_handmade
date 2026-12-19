@@ -1,3 +1,5 @@
+/* Font tiêu đề: Pacifico (Google Fonts, có tiếng Việt). @import url() phải nằm trên cùng. */
+@import url("https://fonts.googleapis.com/css2?family=Pacifico&display=swap");
 @import "tailwindcss";
 /* Font Awesome Free (đã cài bằng npm). Dùng qua components/ui/Icon.js */
 @import "@fortawesome/fontawesome-free/css/all.min.css";
@@ -12,6 +14,9 @@
      Warm Putty          #DED1BA  -> cream-200 (đường viền)
      Gentle Bone White   #F4EFE6  -> cream-50 (nền trang) */
 @theme {
+  /* Font tiêu đề (class font-display). Pacifico chỉ có một độ đậm: dùng kèm font-normal, không dùng font-bold */
+  --font-display: 'Pacifico', cursive;
+
   /* Nền */
   --color-cream-50: #f4efe6;
   --color-cream-100: #ebe3d3;
@@ -43,6 +48,18 @@
   --color-stone-900: #33291f;
   --color-stone-950: #231c15;
 
+  /* Cỡ chữ toàn site: nhỏ hơn mặc định Tailwind khoảng 1 bậc (đổi ở đây để chỉnh mọi trang).
+     Mặc định Tailwind: sm 14px, base 16px, lg 18px, xl 20px, 2xl 24px, 3xl 30px, 4xl 36px, 5xl 48px. */
+  --text-xs: 0.75rem;     /* 12px – giữ nguyên, nhỏ hơn khó đọc */
+  --text-sm: 0.8125rem;   /* 13px */
+  --text-base: 0.9375rem; /* 15px */
+  --text-lg: 1.0625rem;   /* 17px */
+  --text-xl: 1.1875rem;   /* 19px */
+  --text-2xl: 1.375rem;   /* 22px */
+  --text-3xl: 1.625rem;   /* 26px */
+  --text-4xl: 2rem;       /* 32px */
+  --text-5xl: 2.5rem;     /* 40px */
+
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -61,9 +78,160 @@
     -webkit-text-size-adjust: 100%;
   }
   body {
-    @apply bg-cream-50 text-stone-800 antialiased;
+    @apply bg-cream-50 text-base text-stone-800 antialiased;
+  }
+  /* iPhone tự phóng to trang khi ô nhập có chữ dưới 16px: giữ 16px cho ô nhập trên màn hình nhỏ */
+  @media (max-width: 639px) {
+    input, select, textarea {
+      font-size: 16px;
+    }
+  }
+  /* Ảnh nền mặc định cho các trang chưa dùng .page-bg: lớp cố định phía sau nội dung, luôn phủ kín màn hình.
+     Không dùng background-attachment: fixed vì Safari trên iPhone không hỗ trợ. 100lvh: tránh giật khi thanh địa chỉ điện thoại ẩn / hiện.
+     bg-cream-50 ở trên là màu dự phòng khi ảnh chưa tải. Trang có .page-bg (trang chủ) tắt lớp này. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset-inline: 0;
+    top: 0;
+    height: 100lvh;
+    z-index: -1;
+    pointer-events: none;
+    background: url("../assets/page-bg.webp") center / cover no-repeat;
+  }
+  body:has(.page-bg, .leaf-page)::before {
+    display: none;
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-brand-600;
   }
+}
+
+/* Header trong suốt nằm trên ảnh: logo, icon và chữ trên thanh header có quầng sáng trắng để không lẫn vào ảnh.
+   Chỉ áp dụng cho thanh header (div con đầu tiên), không áp dụng cho ô tìm kiếm mở rộng trên điện thoại. */
+@utility header-glow {
+  & > div:first-child :is(img, i) {
+    filter: drop-shadow(0 0 2px rgb(255 255 255 / 0.95)) drop-shadow(0 0 8px rgb(255 255 255 / 0.75));
+  }
+  & > div:first-child :is(a, button) {
+    text-shadow: 0 0 2px rgb(255 255 255 / 0.95), 0 0 10px rgb(255 255 255 / 0.8);
+  }
+}
+
+/* Nền giấy kem (ảnh page-bg có cành cây chỉ còn dùng làm nền các trang khác), bắt đầu từ vùng banner mờ dần và cuộn cùng trang (không bị cắt/phóng to theo cửa sổ).
+   Ảnh dựng theo chiều ngang (100% rộng): nửa trên của ảnh nằm ở đầu khu vực (cành góc trên trái),
+   nửa dưới nằm ở cuối khu vực (cành góc dưới phải). Giữa hai đầu là màu kem trùng màu ảnh, có mờ dần để không lộ đường nối. */
+/* Vùng chuyển banner -> nền: đáy banner (.hero-fade) mờ dần thành trong suốt, còn .page-bg kéo lên chui xuống dưới
+   đúng bằng chiều cao đó, nên ảnh banner tan dần vào nền giấy kem thay vì có mép ngang. Đổi --hero-fade để chỉnh độ dài. */
+:root {
+  --hero-fade: 9rem;
+}
+.hero-fade {
+  position: relative;
+  z-index: 10;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--hero-fade)), transparent);
+}
+.page-bg {
+  position: relative;
+  isolation: isolate;
+  overflow-x: clip; /* lá ở mép phải không làm trang tràn ngang */
+  background-color: #fef3de;
+  margin-top: calc(var(--hero-fade) * -1);
+  padding-top: var(--hero-fade);
+}
+/* Lá khô rải hai bên khu "Sản phẩm bán chạy" (chỉ màn hình rộng, nơi có lề trống hai bên).
+   Mỗi dải là một ảnh lá cao 1400px (rộng 420px) lặp theo chiều dọc; lá nằm trọn trong ảnh nên chỗ nối không bị cắt.
+   Dải phải lệch nửa chu kỳ so với dải trái nên lá xuất hiện so le trái - phải. Đổi --leaf-w để chỉnh cỡ lá và độ dài chu kỳ. */
+@media (min-width: 1024px) {
+  .branch-deco {
+    --leaf-w: 320px;
+    --leaf-tile: calc(var(--leaf-w) * 1400 / 420);
+  }
+  .branch-deco::before,
+  .branch-deco::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: 3rem;
+    bottom: 0;
+    width: min(24vw, var(--leaf-w));
+    pointer-events: none;
+    background-repeat: repeat-y;
+    background-size: var(--leaf-w) auto;
+  }
+  .branch-deco::before {
+    left: calc(50% - 50vw);
+    background-image: url("../assets/leaves-strip-l.webp");
+    background-position: left top;
+  }
+  .branch-deco::after {
+    right: calc(50% - 50vw);
+    background-image: url("../assets/leaves-strip-r.webp");
+    background-position: right calc(var(--leaf-tile) / 2);
+  }
+}
+/* Trang có lá trang trí hai bên (trang Sản phẩm): cùng nền kem và dải lá với trang chủ, dải lá chạy suốt chiều cao trang.
+   Thẻ <main> được đặt class leaf-page và rộng bằng cả màn hình; nội dung nằm trong .page-container bên trong. */
+body:has(.leaf-page) {
+  background-color: #fef3de;
+}
+.leaf-page {
+  position: relative;
+  isolation: isolate;
+  overflow-x: clip;
+  --leaf-w: 320px;
+  --leaf-tile: calc(var(--leaf-w) * 1400 / 420);
+}
+@media (min-width: 1024px) {
+  .leaf-page::before,
+  .leaf-page::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    bottom: 0;
+    width: min(24vw, var(--leaf-w));
+    pointer-events: none;
+    background-repeat: repeat-y;
+    background-size: var(--leaf-w) auto;
+  }
+  .leaf-page::before {
+    left: 0;
+    background-image: url("../assets/leaves-strip-l.webp");
+    background-position: left top;
+  }
+  .leaf-page::after {
+    right: 0;
+    background-image: url("../assets/leaves-strip-r.webp");
+    background-position: right calc(var(--leaf-tile) / 2);
+  }
+}
+/* Chân trang sát nền, không để hở dải màu khác */
+main:has(.page-bg) + footer {
+  margin-top: 0;
+}
+
+/* Ảnh chân trang: hiện đủ ảnh, chỉ mờ dần ở mép phải (trên điện thoại: mờ dần ở mép dưới) vào nền kem. */
+.footer-photo {
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+@media (min-width: 1024px) {
+  .footer-photo {
+    mask-image: linear-gradient(to right, #000 68%, transparent);
+  }
+}
+
+/* Cụm lá cân bằng với ảnh chân trang (bên phải, chỉ màn hình rộng). */
+.footer-branch {
+  background: url("../assets/leaves-corner.webp") right center / 340px auto no-repeat;
+}
+
+/* Ngăn kéo trượt từ phải (components/ui/Drawer.js) */
+.drawer { animation: drawer-in 0.25s ease-out; }
+.drawer.drawer-out { animation: drawer-out 0.2s ease-in forwards; }
+.drawer::backdrop { background: rgb(35 28 21 / 0.4); }
+@keyframes drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes drawer-out { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .drawer, .drawer.drawer-out { animation-duration: 0.01ms; }
 }

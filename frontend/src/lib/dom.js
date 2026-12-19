@@ -2,6 +2,9 @@
 // Cách viết el(tag, props, children) gần với JSX để sau này chuyển sang React dễ hơn.
 
 const SAFE_URL = /^(\/|\.\/|\.\.\/|#|https?:\/\/|mailto:|tel:)/i;
+// Ảnh nhỏ trong src/assets được Vite nhúng thẳng thành data URL khi build. Chỉ cho phép ảnh raster
+// (không cho SVG hay kiểu khác) và chỉ ở thuộc tính src, nên không chạy được mã.
+const SAFE_IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|gif|avif);base64,/i;
 
 /**
  * @param {string} tag
@@ -21,7 +24,8 @@ export function el(tag, props = {}, children = []) {
       if (name.toLowerCase().startsWith('on')) {
         throw new Error(`Không gắn sự kiện qua attrs (${name}); dùng props.on`);
       }
-      if ((name === 'href' || name === 'src') && !SAFE_URL.test(String(value))) {
+      const isSafeImageData = name === 'src' && SAFE_IMAGE_DATA_URL.test(String(value));
+      if ((name === 'href' || name === 'src') && !SAFE_URL.test(String(value)) && !isSafeImageData) {
         throw new Error(`URL không an toàn cho ${name}`);
       }
       node.setAttribute(name, value === true ? '' : String(value));
@@ -52,4 +56,10 @@ export function getQueryParam(name) {
 /** Chỉ cho chuyển hướng tới đường dẫn nội bộ (chống open redirect). */
 export function safeInternalPath(path, fallback = '/') {
   return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') ? path : fallback;
+}
+
+/** Sang trang đăng nhập, đăng nhập xong quay lại đúng trang đang xem. */
+export function goToLogin({ replace = false } = {}) {
+  const url = `/login.html?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+  if (replace) window.location.replace(url); else window.location.assign(url);
 }

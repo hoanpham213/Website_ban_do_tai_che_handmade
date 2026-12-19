@@ -1,5 +1,5 @@
-# Đoạn cấu hình cần THÊM vào supabase/config.toml (file này do `supabase init` tạo).
-# Mình không tạo sẵn config.toml vì nó phải sinh từ đúng phiên bản Supabase CLI của bạn.
+# Bản tham khảo cấu hình Edge Functions dạng TOML (chỉ dùng nếu CLI tạo ra supabase/config.toml).
+# CLI mới tạo supabase/config.jsonc: cấu hình này ĐÃ được thêm vào mục "functions" của config.jsonc.
 
 [functions.chatbot]
 entrypoint = "./functions/chatbot/index.js"

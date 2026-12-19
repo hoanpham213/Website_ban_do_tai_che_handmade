@@ -1,9 +1,13 @@
 import { el, render } from '../../lib/dom.js';
 import { Button } from '../ui/Button.js';
-import { SelectControl, CONTROL_CLASS } from './fields.js';
+import { SelectControl } from './fields.js';
+
+// Cột weight_grams trong database bắt buộc > 0 nên dòng vật liệu mới (không còn ô nhập) lấy giá trị này; dòng đã có giữ nguyên số cũ.
+const DEFAULT_GRAMS = 1;
 
 /**
- * Danh sách vật liệu tái sử dụng của sản phẩm: mỗi dòng gồm vật liệu và khối lượng (gram).
+ * Danh sách vật liệu tái sử dụng của sản phẩm: mỗi dòng chọn một vật liệu. Khối lượng không còn ô nhập:
+ * dòng đã lưu giữ nguyên khối lượng cũ, dòng mới dùng DEFAULT_GRAMS.
  * @param {{ materials: Array<{id:number,name:string}>, values: Array<{material_id:number, weight_grams:number}> }} props
  * @returns {{ element: HTMLElement, read: () => { items: Array<{materialId:number, weightGrams:number}>, error: string|null } }}
  */
@@ -13,17 +17,12 @@ export function ProductMaterialsField({ materials, values }) {
   const materialOptions = materials.map((m) => ({ value: m.id, label: m.name }));
   let counter = 0;
 
-  function addRow(materialId = '', grams = '') {
+  function addRow(materialId = '', grams = DEFAULT_GRAMS) {
     counter += 1;
-    const select = SelectControl({ id: `material-${counter}`, name: `material-${counter}`, options: materialOptions, placeholder: 'Chọn vật liệu', value: materialId });
-    select.setAttribute('aria-label', 'Vật liệu');
-    const weight = el('input', {
-      className: CONTROL_CLASS,
-      attrs: { type: 'number', min: 1, step: 1, inputmode: 'numeric', placeholder: 'Khối lượng (g)', 'aria-label': 'Khối lượng (gram)', value: grams },
-    });
-    const row = { select, weight };
-    row.element = el('div', { className: 'grid grid-cols-[1fr_8rem_auto] items-center gap-2' }, [
-      select, weight,
+    const select = SelectControl({ id: `material-${counter}`, name: `material-${counter}`, options: materialOptions, placeholder: 'Chọn vật liệu', value: materialId, ariaLabel: 'Vật liệu' });
+    const row = { select, grams: Number(grams) > 0 ? Number(grams) : DEFAULT_GRAMS };
+    row.element = el('div', { className: 'grid grid-cols-[1fr_auto] items-center gap-2' }, [
+      select,
       Button({
         label: 'Xóa', variant: 'ghost', ariaLabel: 'Xóa vật liệu này',
         onClick: () => { rows.splice(rows.indexOf(row), 1); row.element.remove(); },
@@ -44,17 +43,12 @@ export function ProductMaterialsField({ materials, values }) {
   function read() {
     const items = [];
     const seen = new Set();
-    for (const { select, weight } of rows) {
-      const materialText = select.value;
-      const weightText = weight.value.trim();
-      if (!materialText && !weightText) continue; // dòng trống: bỏ qua
-      const materialId = Number(materialText);
-      const weightGrams = Number(weightText);
-      if (!materialId) return { items: [], error: 'Có dòng vật liệu chưa chọn vật liệu.' };
-      if (!Number.isInteger(weightGrams) || weightGrams <= 0) return { items: [], error: 'Khối lượng vật liệu phải là số nguyên gram lớn hơn 0.' };
+    for (const { select, grams } of rows) {
+      const materialId = Number(select.value);
+      if (!materialId) continue; // dòng chưa chọn vật liệu: bỏ qua
       if (seen.has(materialId)) return { items: [], error: 'Mỗi vật liệu chỉ được khai báo một lần.' };
       seen.add(materialId);
-      items.push({ materialId, weightGrams });
+      items.push({ materialId, weightGrams: grams });
     }
     return { items, error: null };
   }

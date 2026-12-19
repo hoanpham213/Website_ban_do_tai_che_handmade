@@ -61,3 +61,16 @@ export async function removeCartItem(itemId) {
 export function calcCartSubtotal(items) {
   return items.reduce((sum, item) => sum + (item.products ? Number(item.products.price) * item.quantity : 0), 0);
 }
+
+/** Link sang trang thanh toán chỉ với các dòng giỏ được chọn (id dòng giỏ, không phải id sản phẩm). */
+export function checkoutUrl(itemIds) {
+  return `/checkout.html?items=${itemIds.join(',')}`;
+}
+
+/** Đọc danh sách id dòng giỏ từ ?items=1,2,3. Trả về null nếu không có tham số (= cả giỏ).
+ *  Id chỉ để lọc hiển thị; database tự kiểm tra các dòng có thuộc giỏ của người dùng không. */
+export function readCheckoutItemIds(search = window.location.search) {
+  const raw = new URLSearchParams(search).get('items');
+  if (raw === null) return null;
+  return raw.split(',').map(Number).filter((id) => Number.isInteger(id) && id > 0);
+}

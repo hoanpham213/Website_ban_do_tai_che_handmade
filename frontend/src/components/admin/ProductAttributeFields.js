@@ -1,4 +1,7 @@
 import { el } from '../../lib/dom.js';
+import { addAttributeOption } from '../../services/admin.js';
+import { Button, runAction } from '../ui/Button.js';
+import { showToast } from '../ui/Toast.js';
 import { Field, SelectControl, CheckChip, CONTROL_CLASS } from './fields.js';
 
 /**
@@ -19,17 +22,74 @@ export function ProductAttributeFields({ attributes, values }) {
     const options = [...(attribute.attribute_options ?? [])].sort((a, b) => a.sort_order - b.sort_order);
 
     if (attribute.data_type === 'SELECT' && attribute.is_multi_value) {
-      const chips = options.map((option) => CheckChip({
-        label: option.value, value: option.id, checked: existing.some((v) => v.option_id === option.id), name: id,
-      }));
+      const makeChip = (option, checked) => CheckChip({ label: option.value, value: option.id, checked, name: id });
+      const chips = options.map((option) => makeChip(option, existing.some((v) => v.option_id === option.id)));
+      const chipBox = el('div', { className: 'flex flex-wrap gap-2' }, chips);
       readers.push({
         attribute,
         read: () => chips.map((chip) => chip.querySelector('input')).filter((box) => box.checked)
           .map((box) => ({ attributeId: attribute.id, optionId: Number(box.value) })),
       });
+
+      // Thêm lựa chọn mới (ví dụ một màu chưa có): lưu thẳng vào database rồi tự chọn luôn
+      const noun = attribute.name.toLocaleLowerCase('vi').replace(/^màu sắc$/, 'màu'); // "Thêm màu khác" tự nhiên hơn "Thêm màu sắc khác"
+      const known = [...options];
+      let nextSort = options.reduce((max, option) => Math.max(max, option.sort_order), 0) + 1;
+      const newInput = el('input', {
+        className: CONTROL_CLASS,
+        attrs: { type: 'text', maxlength: 100, placeholder: `Nhập tên ${noun} mới, ví dụ: Đỏ đô`, 'aria-label': `Tên ${noun} mới` },
+      });
+      const addButton = Button({ label: 'Thêm', variant: 'secondary' });
+      const cancelButton = Button({ label: 'Hủy', variant: 'ghost' });
+      const addRow = el('div', { className: 'hidden items-center gap-2' }, [el('div', { className: 'min-w-0 flex-1' }, [newInput]), addButton, cancelButton]);
+      const openButton = el('button', {
+        className: 'inline-flex min-h-11 cursor-pointer items-center rounded-full border border-dashed border-earth-300 px-4 text-sm text-brand-700 transition-colors hover:bg-cream-100',
+        text: `+ Thêm ${noun} khác`, attrs: { type: 'button' },
+      });
+
+      function showRow(visible) {
+        addRow.classList.toggle('hidden', !visible);
+        addRow.classList.toggle('flex', visible);
+        openButton.hidden = visible;
+        if (visible) newInput.focus(); else { newInput.value = ''; openButton.focus(); }
+      }
+      function tick(optionId) {
+        const box = chips.map((chip) => chip.querySelector('input')).find((item) => Number(item.value) === optionId);
+        if (box) box.checked = true;
+      }
+      async function addNew() {
+        const text = newInput.value.replace(/\s+/g, ' ').trim();
+        if (text === '') { showToast(`Nhập tên ${noun} muốn thêm.`, 'error'); newInput.focus(); return; }
+        const same = known.find((option) => option.value.toLocaleLowerCase('vi') === text.toLocaleLowerCase('vi'));
+        if (same) { // đã có: chỉ cần chọn lên, không tạo trùng
+          tick(same.id);
+          showToast(`"${same.value}" đã có sẵn, đã chọn giúp bạn.`, 'info');
+          showRow(false);
+          return;
+        }
+        await runAction(addButton, async () => {
+          const created = await addAttributeOption(attribute.id, text, nextSort);
+          nextSort += 1;
+          known.push(created);
+          const chip = makeChip(created, true);
+          chips.push(chip);
+          chipBox.append(chip);
+          showToast(`Đã thêm "${created.value}"`, 'success');
+          showRow(false);
+        }, { busy: '...' });
+      }
+      openButton.addEventListener('click', () => showRow(true));
+      cancelButton.addEventListener('click', () => showRow(false));
+      addButton.addEventListener('click', addNew);
+      newInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') { event.preventDefault(); addNew(); } // Enter không được gửi cả form sản phẩm
+        if (event.key === 'Escape') { event.stopPropagation(); showRow(false); }
+      });
+
       return el('fieldset', { className: 'space-y-2 sm:col-span-2' }, [
         el('legend', { className: 'text-sm font-medium text-stone-700', text: attribute.isRequired ? `${label} *` : label }),
-        el('div', { className: 'flex flex-wrap gap-2' }, chips),
+        chipBox,
+        el('div', { className: 'space-y-2' }, [openButton, addRow]),
       ]);
     }
 
@@ -64,7 +124,7 @@ export function ProductAttributeFields({ attributes, values }) {
 
   const fields = attributes.map(build);
   const element = fields.length > 0
-    ? el('div', { className: 'grid gap-4 sm:grid-cols-2' }, fields)
+    ? el('div', { className: 'grid grid-cols-1 gap-4 sm:grid-cols-2' }, fields)
     : el('p', { className: 'text-sm text-stone-500', text: 'Danh mục này chưa có thuộc tính nào.' });
 
   return {

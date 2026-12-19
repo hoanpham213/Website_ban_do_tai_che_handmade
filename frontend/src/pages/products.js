@@ -1,11 +1,15 @@
-import { initPage, PageHeading } from '../app.js';
+import { initPage } from '../app.js';
 import { el, render } from '../lib/dom.js';
 import { toUserMessage } from '../lib/errors.js';
-import { getCategories, getCategoryFilters, getMaterials, searchProducts } from '../services/products.js';
+import { attachImagePaths, getCategories, getCategoryFilters, findMaterialIds, searchProducts } from '../services/products.js';
 import { ProductGrid } from '../components/product/ProductCard.js';
-import { LoadingSkeleton, EmptyState, ErrorState } from '../components/common/States.js';
+import { LoadingSkeleton, EmptyState, ErrorState, loadInto } from '../components/common/States.js';
+import { renderLeafPage } from '../components/common/LeafPage.js';
+import { SearchInput } from '../components/ui/SearchInput.js';
 import { Pagination } from '../components/common/Display.js';
-import { Button } from '../components/ui/Button.js';
+import { Icon } from '../components/ui/Icon.js';
+import { Dropdown } from '../components/ui/Dropdown.js';
+import { formatPrice } from '../lib/format.js';
 import { PAGE_SIZE, SORT_OPTIONS, PRODUCT_LINES, MATERIAL_GROUPS } from '../config/constants.js';
 
 // Trạng thái lọc nằm trên URL để có thể chia sẻ link và bấm Back.
@@ -55,23 +59,63 @@ initPage({
   render: async (main) => {
     const categories = await getCategories();
     const results = el('div', { className: 'space-y-6' });
+
+    // Dòng giữa thanh lọc và danh sách: số sản phẩm bên trái, tên mục đang xem (GIẤY, HANDMADE · GỖ...) ở giữa
+    const introTitle = el('h2', { className: 'text-center text-3xl font-display font-normal text-stone-900 sm:text-4xl' });
+    const introCount = el('p', { className: 'text-sm text-stone-600' });
+    const intro = el('div', { className: 'mb-8 grid grid-cols-[1fr_auto_1fr] items-center gap-4' }, [introCount, introTitle, el('span')]);
+    function renderIntro() {
+      // Chỉ hiện tên vật liệu đang chọn (GIẤY, GỖ...); chưa chọn thì chữ chung
+      introTitle.textContent = state.material ? (MATERIAL_GROUPS[state.material]?.label ?? '') : 'Tất cả sản phẩm';
+    }
     let state = readState();
 
-    const keywordInput = el('input', {
-      className: 'min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 text-base',
-      attrs: { type: 'search', name: 'q', value: state.keyword, placeholder: 'Tìm sản phẩm...', 'aria-label': 'Từ khóa', maxlength: 100 },
+    const search = SearchInput({ name: 'q', value: state.keyword, placeholder: 'Tìm sản phẩm...', ariaLabel: 'Từ khóa' });
+    const keywordInput = search.input;
+    // Chú thích vị trí ở góc trái: GOM / Sản phẩm / Tái chế / Đèn trang trí ... (thêm mục khi chọn dòng, vật liệu hay danh mục).
+    // Mục cuối là tên trang (h1, không phải liên kết); các mục trước là liên kết. GOM -> trang chủ, Sản phẩm -> danh sách chưa lọc.
+    const crumbs = el('nav', { className: 'mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-stone-500', attrs: { 'aria-label': 'Vị trí trang' } });
+    function renderCrumbs() {
+      const category = categories.find((c) => c.id === state.categoryId);
+      const trail = [{ label: 'GOM', href: '/' }, { label: 'Sản phẩm', href: '/products.html' }];
+      if (state.material && MATERIAL_GROUPS[state.material]) trail.push({ label: MATERIAL_GROUPS[state.material].label, href: `/products.html?material=${state.material}` });
+      if (state.line) trail.push({ label: PRODUCT_LINES[state.line].label, href: `/products.html?line=${state.line}` });
+      if (category) trail.push({ label: category.name });
+      const nodes = [];
+      trail.forEach((item, index) => {
+        const last = index === trail.length - 1;
+        if (index > 0) nodes.push(el('span', { text: '/', attrs: { 'aria-hidden': 'true' } }));
+        nodes.push(last
+          ? el('h1', { className: 'font-medium text-stone-800', text: item.label, attrs: { 'aria-current': 'page' } })
+          : el('a', { className: 'hover:text-brand-700 hover:underline', text: item.label, attrs: { href: item.href } }));
+      });
+      render(crumbs, ...nodes);
+    }
+
+    const categorySelect = Dropdown({
+      ariaLabel: 'Danh mục',
+      value: state.categoryId ?? '',
+      options: [{ value: '', label: 'Tất cả danh mục' }, ...categories.map((c) => ({ value: c.id, label: c.name }))],
     });
-    const categorySelect = el('select', {
-      className: 'min-h-11 rounded-lg border border-stone-300 bg-white px-3',
-      attrs: { 'aria-label': 'Danh mục' },
-    }, [
-      el('option', { text: 'Tất cả danh mục', attrs: { value: '' } }),
-      ...categories.map((c) => el('option', { text: c.name, attrs: { value: c.id, selected: c.id === state.categoryId } })),
-    ]);
-    const sortSelect = el('select', {
-      className: 'min-h-11 rounded-lg border border-stone-300 bg-white px-3',
-      attrs: { 'aria-label': 'Sắp xếp' },
-    }, SORT_OPTIONS.map((o) => el('option', { text: o.label, attrs: { value: o.value, selected: o.value === state.sort } })));
+    // Dòng sản phẩm (Tất cả / Tái chế / Handmade): là một bộ lọc như các bộ lọc khác, không tải lại trang
+    const lineSelect = Dropdown({
+      ariaLabel: 'Dòng sản phẩm',
+      value: state.line ?? '',
+      options: [{ value: '', label: 'Tất cả sản phẩm' }, ...Object.entries(PRODUCT_LINES).map(([key, line]) => ({ value: key, label: line.label }))],
+      onChange: (value) => apply({ line: value || null, page: 1 }), // lọc tại chỗ, giữ nguyên các lựa chọn khác (vật liệu, giá...)
+    });
+    // Vật liệu (Giấy / Thủy tinh / Gỗ / Nhựa): giống các mục con của menu Sản phẩm trên header
+    const materialSelect = Dropdown({
+      ariaLabel: 'Vật liệu',
+      value: state.material ?? '',
+      options: [{ value: '', label: 'Tất cả vật liệu' }, ...Object.entries(MATERIAL_GROUPS).map(([key, group]) => ({ value: key, label: group.label }))],
+    });
+    const sortSelect = Dropdown({
+      ariaLabel: 'Sắp xếp',
+      value: state.sort,
+      align: 'right',
+      options: SORT_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+    });
 
     const apply = (changes) => {
       state = { ...state, ...changes };
@@ -81,17 +125,77 @@ initPage({
     };
 
     // ----- Bộ lọc giá + thuộc tính -----
-    const NUMBER_INPUT_CLASS = 'min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 text-base';
+    const NUMBER_INPUT_CLASS = 'min-h-10 w-28 rounded-full border-0 bg-white px-4 text-sm text-stone-800 ring-1 ring-cream-200 focus-visible:ring-2 focus-visible:ring-brand-600 sm:w-32';
     const minInput = el('input', { className: NUMBER_INPUT_CLASS, attrs: { type: 'number', inputmode: 'numeric', min: 0, step: 1000, name: 'min', placeholder: 'Từ (đ)', 'aria-label': 'Giá thấp nhất' } });
     const maxInput = el('input', { className: NUMBER_INPUT_CLASS, attrs: { type: 'number', inputmode: 'numeric', min: 0, step: 1000, name: 'max', placeholder: 'Đến (đ)', 'aria-label': 'Giá cao nhất' } });
-    const attributeBox = el('div', { className: 'space-y-4' });
+    const attributeBox = el('div', { className: 'flex flex-wrap items-center gap-x-6 gap-y-2' });
     const filtersCache = new Map();
-    const filterSummary = el('summary', { className: 'flex min-h-11 cursor-pointer items-center font-medium text-stone-800' });
+    const filterLabel = el('span', { text: 'Bộ lọc' });
+    const filterToggle = el('button', {
+      className: 'inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-white px-5 text-sm font-medium text-stone-800 ring-1 ring-cream-200 hover:ring-brand-600 focus-visible:ring-2 focus-visible:ring-brand-600',
+      attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'filter-panel' },
+      on: { click: () => setPanel(filterPanel.classList.contains('hidden')) },
+    }, [Icon({ name: 'filter', className: 'text-xs' }), filterLabel]);
+    const chipsBox = el('div', { className: 'mt-3 hidden flex-wrap items-center gap-2' });
 
-    const activeFilterCount = () => (state.minPrice !== null || state.maxPrice !== null ? 1 : 0) + state.optionIds.length;
+    function setPanel(open) {
+      filterPanel.classList.toggle('hidden', !open);
+      filterPanel.classList.toggle('flex', open);
+      filterToggle.setAttribute('aria-expanded', String(open));
+    }
+
+    const activeFilterCount = () => (state.categoryId ? 1 : 0) + (state.minPrice !== null || state.maxPrice !== null ? 1 : 0) + state.optionIds.length;
     function updateFilterSummary() {
+      renderCrumbs();
+      renderIntro();
       const count = activeFilterCount();
-      filterSummary.textContent = count > 0 ? `Bộ lọc (${count})` : 'Bộ lọc';
+      filterLabel.textContent = count > 0 ? `Bộ lọc (${count})` : 'Bộ lọc';
+      renderChips();
+    }
+
+    // Các nhãn bộ lọc đang áp dụng: bấm vào một nhãn để bỏ riêng điều kiện đó.
+    function renderChips() {
+      const chips = [];
+      if (state.keyword) chips.push({ label: `“${state.keyword}”`, remove: () => { keywordInput.value = ''; apply({ keyword: '', page: 1 }); } });
+      if (state.minPrice !== null || state.maxPrice !== null) {
+        const from = state.minPrice !== null ? formatPrice(state.minPrice) : null;
+        const to = state.maxPrice !== null ? formatPrice(state.maxPrice) : null;
+        const label = from && to ? `${from} – ${to}` : from ? `Từ ${from}` : `Đến ${to}`;
+        chips.push({ label, remove: () => { minInput.value = ''; maxInput.value = ''; apply({ minPrice: null, maxPrice: null, page: 1 }); } });
+      }
+      const optionNames = new Map((filtersCache.get(state.categoryId) ?? []).flatMap((attribute) => (attribute.attribute_options ?? []).map((option) => [option.id, option.value])));
+      state.optionIds.forEach((id) => chips.push({
+        label: optionNames.get(id) ?? 'Thuộc tính',
+        remove: () => { apply({ optionIds: state.optionIds.filter((value) => value !== id), page: 1 }); buildAttributeFilters(); },
+      }));
+
+      chipsBox.classList.toggle('hidden', chips.length === 0);
+      chipsBox.classList.toggle('flex', chips.length > 0);
+      const nodes = chips.map((chip) => el('button', {
+        className: 'inline-flex min-h-9 items-center gap-2 rounded-full bg-cream-100 px-3 text-sm text-brand-800 transition hover:bg-cream-200 focus-visible:ring-2 focus-visible:ring-brand-600',
+        attrs: { type: 'button', 'aria-label': `Bỏ lọc ${chip.label}` },
+        on: { click: chip.remove },
+      }, [el('span', { text: chip.label }), Icon({ name: 'close', className: 'text-[10px]' })]));
+      if (chips.length > 1) {
+        nodes.push(el('button', {
+          className: 'min-h-9 rounded-full px-3 text-sm text-stone-600 underline underline-offset-4 hover:text-brand-700',
+          text: 'Xóa tất cả',
+          attrs: { type: 'button' },
+          on: { click: clearAll },
+        }));
+      }
+      render(chipsBox, ...nodes);
+    }
+
+    function clearAll() {
+      keywordInput.value = '';
+      categorySelect.value = '';
+      minInput.value = '';
+      maxInput.value = '';
+      materialSelect.value = '';
+      lineSelect.value = '';
+      apply({ keyword: '', categoryId: null, material: null, line: null, minPrice: null, maxPrice: null, optionIds: [], page: 1 });
+      buildAttributeFilters();
     }
 
     async function buildAttributeFilters() {
@@ -104,17 +208,18 @@ initPage({
       try {
         if (!filtersCache.has(categoryId)) filtersCache.set(categoryId, await getCategoryFilters(categoryId));
         if (categoryId !== state.categoryId) return; // đã đổi danh mục trong lúc tải
+        renderChips(); // đã có tên thuộc tính để hiện trên nhãn
         const groups = filtersCache.get(categoryId).filter((attribute) => attribute.attribute_options?.length > 0);
         if (groups.length === 0) {
           render(attributeBox, el('p', { className: 'text-sm text-stone-500', text: 'Danh mục này chưa có bộ lọc thuộc tính.' }));
           return;
         }
-        render(attributeBox, ...groups.map((attribute) => el('fieldset', { className: 'space-y-2' }, [
-          el('legend', { className: 'text-sm font-medium text-stone-700', text: attribute.name }),
-          el('div', { className: 'flex flex-wrap gap-2' }, [...attribute.attribute_options]
+        render(attributeBox, ...groups.map((attribute) => el('fieldset', { className: 'flex flex-wrap items-center gap-2' }, [
+          el('legend', { className: 'float-left mr-2 text-sm font-medium text-stone-700', text: attribute.name }),
+          el('div', { className: 'flex flex-wrap gap-1.5' }, [...attribute.attribute_options]
             .sort((a, b) => a.sort_order - b.sort_order)
             .map((option) => el('label', {
-              className: 'inline-flex min-h-11 cursor-pointer items-center rounded-full border border-stone-300 bg-white px-4 text-sm text-stone-700 '
+              className: 'inline-flex min-h-9 cursor-pointer items-center rounded-full border border-stone-300 bg-white px-3.5 text-sm text-stone-700 '
                 + 'has-[:checked]:border-brand-700 has-[:checked]:bg-brand-700 has-[:checked]:text-white has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-600',
             }, [
               el('input', {
@@ -151,6 +256,8 @@ initPage({
     function syncControls() {
       keywordInput.value = state.keyword;
       categorySelect.value = String(state.categoryId ?? '');
+      materialSelect.value = state.material ?? '';
+      lineSelect.value = state.line ?? '';
       sortSelect.value = state.sort;
       minInput.value = state.minPrice ?? '';
       maxInput.value = state.maxPrice ?? '';
@@ -158,87 +265,90 @@ initPage({
       buildAttributeFilters();
     }
 
-    const filterPanel = el('details', { className: 'mb-6 rounded-xl bg-white px-4 shadow-sm ring-1 ring-cream-200' }, [
-      filterSummary,
-      el('div', { className: 'space-y-4 pb-4' }, [
-        el('form', { className: 'space-y-2', on: { submit: applyPrice } }, [
-          el('p', { className: 'text-sm font-medium text-stone-700', text: 'Khoảng giá' }),
-          el('div', { className: 'grid grid-cols-[1fr_1fr_auto] gap-2' }, [
-            minInput, maxInput,
-            Button({ label: 'Áp dụng', type: 'submit', variant: 'secondary' }),
-          ]),
-        ]),
-        attributeBox,
-        Button({ label: 'Xóa bộ lọc', variant: 'secondary', onClick: clearFilters }),
+    // Một hàng gọn: giá + thuộc tính nằm ngang, tự xuống dòng khi hẹp
+    const filterPanel = el('div', {
+      className: 'mt-3 hidden flex-wrap items-center gap-x-6 gap-y-3 border-t border-cream-200 pt-3',
+      attrs: { id: 'filter-panel' },
+    }, [
+      el('div', { className: 'flex items-center gap-2' }, [
+        el('span', { className: 'text-sm font-medium text-stone-700', text: 'Danh mục' }),
+        categorySelect,
       ]),
+      el('form', { className: 'flex flex-wrap items-center gap-2', on: { submit: applyPrice } }, [
+        el('span', { className: 'text-sm font-medium text-stone-700', text: 'Giá' }),
+        minInput,
+        el('span', { className: 'text-stone-400', text: '–', attrs: { 'aria-hidden': 'true' } }),
+        maxInput,
+        el('button', {
+          className: 'min-h-10 rounded-full bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800 focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2',
+          text: 'Áp dụng',
+          attrs: { type: 'submit' },
+        }),
+      ]),
+      attributeBox,
+      el('button', {
+        className: 'ml-auto min-h-10 px-2 text-sm text-stone-600 underline underline-offset-4 hover:text-brand-700',
+        text: 'Xóa bộ lọc',
+        attrs: { type: 'button' },
+        on: { click: clearFilters },
+      }),
     ]);
 
     const filterForm = el('form', {
-      className: 'mb-6 grid gap-3 sm:grid-cols-[1fr_auto_auto]',
+      className: 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto]',
       attrs: { role: 'search' },
       on: { submit: (e) => { e.preventDefault(); apply({ keyword: keywordInput.value.trim(), page: 1 }); } },
-    }, [keywordInput, categorySelect, sortSelect]);
+    }, [search.element, lineSelect, materialSelect, sortSelect, filterToggle]);
+    const toolbar = el('div', { className: 'mb-8 rounded-3xl bg-white/95 p-3 shadow-sm ring-1 ring-cream-200 sm:p-4' }, [filterForm, chipsBox, filterPanel]);
     categorySelect.addEventListener('change', () => {
       // Đổi danh mục thì bộ lọc thuộc tính cũ không còn đúng -> bỏ
       apply({ categoryId: Number(categorySelect.value) || null, optionIds: [], page: 1 });
       buildAttributeFilters();
     });
+    materialSelect.addEventListener('change', () => apply({ material: materialSelect.value || null, page: 1 }));
     sortSelect.addEventListener('change', () => apply({ sort: sortSelect.value, page: 1 }));
     window.addEventListener('popstate', () => { state = readState(); syncControls(); load(); });
 
     // Tab Tất cả / Tái chế / Handmade: là link thật (tải lại trang) để menu trên header
     // cũng đánh dấu đúng mục đang xem. Đổi tab thì bắt đầu lại bộ lọc.
     const current = state.line ? PRODUCT_LINES[state.line] : null;
-    const materialGroup = state.material ? MATERIAL_GROUPS[state.material] : null;
-    const pageTitle = materialGroup?.label ?? current?.label ?? 'Sản phẩm';
+    const pageTitle = (state.material && MATERIAL_GROUPS[state.material]?.label) || current?.label || 'Sản phẩm';
     document.title = `${pageTitle} – GOM`;
-    const tabHref = (line) => (line ? `/products.html?line=${line}` : '/products.html');
-    const heading = PageHeading(pageTitle, materialGroup ? 'Sản phẩm làm từ vật liệu này' : current?.description ?? 'Đồ tái chế và handmade');
-    const tabs = el('nav', { className: 'mb-4 flex gap-2 overflow-x-auto', attrs: { 'aria-label': 'Dòng sản phẩm' } },
-      [[null, 'Tất cả'], ...Object.entries(PRODUCT_LINES).map(([k, v]) => [k, v.label])].map(([key, label]) => el('a', {
-        className: 'inline-flex min-h-11 shrink-0 items-center rounded-full border border-stone-300 bg-white px-4 text-sm font-medium text-stone-700 '
-          + 'aria-[current=page]:border-brand-700 aria-[current=page]:bg-brand-700 aria-[current=page]:text-white',
-        text: label,
-        attrs: { href: tabHref(key), 'aria-current': state.line === key ? 'page' : null },
-      })));
-
-    render(main, heading, tabs, filterForm, filterPanel, results);
-    if (activeFilterCount() > 0) filterPanel.open = true;
+    renderLeafPage(main, { className: 'py-8' }, [crumbs, toolbar, intro, results]);
+    if (activeFilterCount() > 0) setPanel(true);
     updateFilterSummary();
     buildAttributeFilters();
 
-    // Nhóm vật liệu trên menu -> danh sách id vật liệu trong database (so khớp theo tên)
-    let materialsCache = null;
-    async function resolveMaterialIds() {
-      if (!materialGroup) return undefined;
-      materialsCache ??= await getMaterials();
-      const keyword = materialGroup.keyword.normalize('NFC').toLowerCase();
-      return materialsCache
-        .filter((m) => m.name.normalize('NFC').toLowerCase().includes(keyword))
-        .map((m) => m.id);
-    }
+    // Nhóm vật liệu trên menu -> id vật liệu trong database (so khớp theo tên), nhớ lại để không hỏi lại mỗi lần lọc
+    const materialIdsCache = new Map();
+    const resolveMaterialIds = async (key) => {
+      if (!materialIdsCache.has(key)) materialIdsCache.set(key, await findMaterialIds(MATERIAL_GROUPS[key].keyword));
+      return materialIdsCache.get(key);
+    };
 
-    async function load() {
-      render(results, LoadingSkeleton({ variant: 'cards', count: 8 }));
-      try {
-        const materialIds = await resolveMaterialIds();
-        if (materialGroup && materialIds.length === 0) {
-          // Không có vật liệu nào khớp: không được bỏ lọc (sẽ hiện nhầm toàn bộ sản phẩm)
-          render(results, EmptyState({ title: 'Chưa có sản phẩm', message: `Chưa có sản phẩm làm từ ${materialGroup.label.toLowerCase()}.` }));
-          return;
-        }
-        const { items, total } = await searchProducts({ ...state, materialIds });
-        if (items.length === 0) {
-          render(results, EmptyState({ title: 'Không tìm thấy sản phẩm', message: activeFilterCount() > 0 ? 'Thử bỏ bớt bộ lọc hoặc dùng từ khóa khác.' : 'Thử từ khóa khác.' }));
-          return;
-        }
-        render(results,
+    const load = loadInto(results, {
+      skeleton: () => {
+        introCount.textContent = '';
+        return LoadingSkeleton({ variant: 'cards', count: 8 });
+      },
+      load: async () => {
+        const materialIds = state.material ? await resolveMaterialIds(state.material) : undefined;
+        // Không có vật liệu nào khớp: không được bỏ lọc (sẽ hiện nhầm toàn bộ sản phẩm)
+        if (materialIds?.length === 0) return { items: [], total: 0, noMaterial: true };
+        return searchProducts({ ...state, materialIds });
+      },
+      empty: ({ noMaterial }) => EmptyState(noMaterial
+        ? { title: 'Chưa có sản phẩm', message: `Chưa có sản phẩm làm từ ${MATERIAL_GROUPS[state.material].label.toLowerCase()}.` }
+        : { title: 'Không tìm thấy sản phẩm', message: activeFilterCount() > 0 ? 'Thử bỏ bớt bộ lọc hoặc dùng từ khóa khác.' : 'Thử từ khóa khác.' }),
+      draw: async ({ items, total }) => {
+        await attachImagePaths(items);
+        introCount.textContent = `${total} sản phẩm`;
+        return [
           ProductGrid({ products: items }),
-          Pagination({ page: state.page, total, pageSize: PAGE_SIZE, onChange: (page) => apply({ page }) }));
-      } catch (error) {
-        render(results, ErrorState({ message: toUserMessage(error), onRetry: load }));
-      }
-    }
+          Pagination({ page: state.page, total, pageSize: PAGE_SIZE, onChange: (page) => { apply({ page }); window.scrollTo({ top: 0, behavior: 'smooth' }); } }),
+        ];
+      },
+    });
     await load();
   },
 });

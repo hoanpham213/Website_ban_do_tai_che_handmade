@@ -66,25 +66,28 @@ export function HeroBanner() {
     className: 'absolute left-0 top-1/2 aspect-[1920/1122] w-[max(100%,calc(max(100dvh,34rem)*1.711))] -translate-y-1/2 lg:w-full',
   }, [background, ...bubbles.map((bubble) => bubble.element)]);
   const logo = el('img', {
-    className: 'h-auto w-64 transition duration-700 sm:w-80 lg:w-96',
+    className: 'h-auto w-44 transition duration-700 sm:w-56 lg:w-72 xl:w-80',
     attrs: { src: logoFullUrl, alt: `${SITE.name} – ${SITE.tagline}`, width: 1442, height: 513 },
   });
   const paragraphs = SITE.message.map(TypedParagraph);
   const text = el('div', {
-    className: 'relative z-10 mx-[15px] mt-24 flex flex-col items-center rounded-2xl bg-cream-50/75 p-5 text-center backdrop-blur-sm '
-      + 'lg:mx-0 lg:ml-auto lg:mt-0 lg:h-full lg:w-[48%] lg:items-start lg:justify-center lg:rounded-none lg:bg-transparent lg:p-0 lg:px-12 lg:text-left lg:backdrop-blur-none xl:px-20',
+    className: 'relative z-10 mx-[15px] mt-[4.5rem] flex flex-col items-center rounded-2xl bg-cream-50/80 p-4 text-center sm:mr-auto sm:mt-20 sm:max-w-[64%] backdrop-blur-sm '
+      + 'lg:mx-0 lg:ml-auto lg:mt-0 lg:max-w-none lg:h-full lg:w-[48%] lg:items-start lg:justify-start lg:rounded-none lg:bg-transparent lg:p-0 lg:pb-0 lg:pl-12 lg:pr-24 lg:pt-28 lg:text-left lg:backdrop-blur-none xl:pl-20 xl:pr-32 xl:pt-32',
   }, [
     // Logo đầy đủ (chữ GOM + slogan) đóng vai tiêu đề chính của trang
     el('h1', {}, [logo]),
-    el('div', { className: 'mt-6 max-w-2xl space-y-3 text-lg font-semibold leading-relaxed text-brand-800 sm:text-xl lg:text-2xl' },
+    el('div', { className: 'mt-3 max-w-2xl space-y-2 text-[13px] font-semibold leading-relaxed text-brand-800 sm:text-sm lg:mt-6 lg:space-y-3 lg:text-base xl:text-lg 2xl:text-xl' },
       paragraphs.map((paragraph) => paragraph.element)),
   ]);
 
   const section = el('section', {
-    className: 'relative h-dvh min-h-[34rem] w-full overflow-hidden bg-cream-100 '
+    className: 'hero-fade relative h-dvh min-h-[34rem] w-full overflow-hidden bg-cream-100 '
       + 'lg:h-auto lg:aspect-[1920/1122] lg:max-h-dvh',
     attrs: { 'aria-label': 'Giới thiệu' },
-  }, [scene, text]);
+  }, [
+    scene,
+    text,
+  ]);
 
   // Trình tự: logo hiện dần → gõ đoạn 1 → gõ đoạn 2
   (async () => {

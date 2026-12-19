@@ -1,0 +1,2 @@
+-- ĐÃ BỎ: cột products.making_steps đã bị xóa (migration 20261011000012), file này không còn dùng được.
+-- Có thể xóa file này.

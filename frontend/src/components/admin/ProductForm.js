@@ -5,33 +5,37 @@ import { PRODUCT_LINES, SALE_TYPE } from '../../config/constants.js';
 import {
   createProduct, updateProduct, getAdminProduct, getCategoryAttributes, saveAttributeValues, saveProductMaterials,
 } from '../../services/admin.js';
-import { FormField, setFieldError, clearFormErrors } from '../ui/FormField.js';
-import { Button, runWithLoading } from '../ui/Button.js';
+import { FormField, checkFields, submitForm } from '../ui/FormField.js';
+import { Button } from '../ui/Button.js';
 import { showToast } from '../ui/Toast.js';
 import { LoadingSkeleton, ErrorState } from '../common/States.js';
-import { Field, SelectControl, CheckChip, CARD_CLASS, SectionTitle } from './fields.js';
+import { Field, SelectControl, CheckChip } from './fields.js';
 import { ProductAttributeFields } from './ProductAttributeFields.js';
 import { ProductMaterialsField } from './ProductMaterialsField.js';
+import { Section } from '../ui/Section.js';
 
 const MAX_PRICE = 999_999_999_999; // khớp numeric(12,0) của products.price
 
 /**
- * Form thêm / sửa sản phẩm.
+ * Form thêm / sửa sản phẩm (đặt trong ngăn kéo, nút lưu nằm ở chân ngăn kéo: `submit`).
  * - Tạo mới (product = null): chỉ thông tin cơ bản, lưu thành bản nháp rồi chuyển sang trang sửa để thêm
  *   thuộc tính, vật liệu, ảnh (các phần này cần sản phẩm đã tồn tại).
  * - Sửa: thêm phần thuộc tính (theo danh mục) và vật liệu, lưu cùng lúc.
- * @param {{ product: object|null, categories: Array<object>, materials: Array<object>, onSaved?: () => Promise<void> }} props
- * @returns {{ element: HTMLElement, update: (product: object) => void }}
+ * @param {{ product: object|null, categories: Array<object>, materials: Array<object>,
+ *           onSaved?: () => Promise<void>, onCreated?: (id: number) => void }} props
+ * @returns {{ element: HTMLElement, submit: HTMLButtonElement, update: (product: object) => void }}
  *   update: báo cho form biết dữ liệu mới nhất trong database (khóa đổi danh mục khi đang bán...).
  */
-export function ProductForm({ product, categories, materials, onSaved }) {
+export function ProductForm({ product, categories, materials, onSaved, onCreated }) {
   const isNew = product === null;
   let current = product;
   let attributeFields = null;
   let slugTouched = !isNew;
 
   const formError = el('p', { className: 'text-sm text-red-700', attrs: { role: 'alert' } });
+  const formId = isNew ? 'product-form-new' : 'product-form-edit';
   const submit = Button({ label: isNew ? 'Tạo sản phẩm (bản nháp)' : 'Lưu thay đổi', type: 'submit' });
+  submit.setAttribute('form', formId); // nút nằm ở chân ngăn kéo, ngoài thẻ <form>
 
   // ----- Thông tin cơ bản -----
   const categorySelect = SelectControl({
@@ -48,44 +52,50 @@ export function ProductForm({ product, categories, materials, onSaved }) {
   const nameField = FormField({ name: 'productName', label: 'Tên sản phẩm', required: true, maxLength: 200, value: current?.name ?? '' });
   const slugField = FormField({
     name: 'slug', label: 'Đường dẫn (slug)', required: true, maxLength: 100, value: current?.slug ?? '',
-    hint: isNew ? 'Tự tạo từ tên, có thể sửa. Chỉ gồm chữ thường không dấu, số và dấu gạch ngang.' : 'Đổi đường dẫn sẽ làm các liên kết cũ tới sản phẩm này không còn hoạt động.',
+    hint: isNew ? 'Tự tạo từ tên, có thể sửa. Chỉ gồm chữ thường không dấu, số và dấu gạch ngang.' : 'Là phần cuối địa chỉ trang sản phẩm. Đổi thì liên kết cũ không còn hoạt động.',
   });
   nameField.querySelector('input').addEventListener('input', (event) => {
     if (!slugTouched) slugField.querySelector('input').value = slugify(event.target.value);
   });
   slugField.querySelector('input').addEventListener('input', () => { slugTouched = true; });
 
-  const basicSection = el('section', { className: CARD_CLASS, attrs: { 'aria-labelledby': 'basic-title' } }, [
-    SectionTitle('Thông tin cơ bản', 'basic-title'),
-    el('div', { className: 'grid gap-4 sm:grid-cols-2' }, [
+  const descriptionField = FormField({ name: 'description', label: 'Mô tả', multiline: true, value: current?.description ?? '', hint: 'Hiện ngay dưới giá ở trang sản phẩm, giữ nguyên chỗ xuống dòng.' });
+  descriptionField.querySelector('textarea').rows = 6;
+  const originField = FormField({
+    name: 'originStory', label: 'Câu chuyện nguồn gốc', multiline: true, value: current?.origin_story ?? '',
+  });
+
+  originField.querySelector('textarea').rows = 12; // câu chuyện dài nhiều đoạn: cho ô cao sẵn, kéo giãn thêm được
+
+  const basicSection = Section('basic-title', 'Thông tin cơ bản', 'tag', [el('div', { className: 'grid grid-cols-1 gap-4 sm:grid-cols-2' }, [
       nameField,
       slugField,
       Field({ id: 'field-category', label: 'Danh mục', control: categorySelect, required: true }),
       FormField({ name: 'price', label: 'Giá (đồng)', type: 'number', required: true, value: current?.price ?? '' }),
-      Field({ id: 'field-saleType', label: 'Hình thức bán', control: saleTypeSelect, hint: 'Độc bản: chỉ có 1 chiếc, bán xong là hết.' }),
+      Field({ id: 'field-saleType', label: 'Hình thức bán', control: saleTypeSelect, hint: 'Độc bản: chỉ có 1 chiếc, khách thấy nhãn "Độc bản". Theo số lượng: khách thấy "Còn N sản phẩm".' }),
       el('fieldset', { className: 'space-y-1' }, [
         el('legend', { className: 'text-sm font-medium text-stone-700', text: 'Dòng sản phẩm *' }),
         el('div', { className: 'flex flex-wrap gap-2' }, [recycled, handmade]),
-        el('p', { className: 'text-xs text-stone-500', text: 'Chọn ít nhất một; có thể chọn cả hai.' }),
+        el('p', { className: 'text-xs text-stone-500', text: 'Hiện thành nhãn cạnh danh mục. Chọn ít nhất một, có thể chọn cả hai.' }),
       ]),
     ]),
-    FormField({ name: 'description', label: 'Mô tả', multiline: true, value: current?.description ?? '' }),
-    FormField({ name: 'originStory', label: 'Câu chuyện nguồn gốc', multiline: true, value: current?.origin_story ?? '', hint: 'Hiện ở trang chi tiết sản phẩm. Để trống thì khu này ẩn.' }),
+    descriptionField,
+    isNew ? originField : null,
   ]);
 
   // ----- Thuộc tính và vật liệu (chỉ khi sửa) -----
   const attributeBox = el('div');
   const materialsField = isNew ? null : ProductMaterialsField({ materials, values: current.product_materials });
   const extraSections = isNew ? [] : [
-    el('section', { className: CARD_CLASS, attrs: { 'aria-labelledby': 'attributes-title' } }, [
-      SectionTitle('Thuộc tính', 'attributes-title'),
-      el('p', { className: 'text-sm text-stone-600', text: 'Các thuộc tính có dấu * là bắt buộc để đăng bán. Đổi danh mục sẽ đổi bộ thuộc tính.' }),
+    Section('attributes-title', 'Thuộc tính', 'filter', [el('p', { className: 'text-sm text-stone-600', text: 'Khách thấy các thuộc tính này ở trang sản phẩm. Dấu * là bắt buộc để đăng bán. Đổi danh mục sẽ đổi bộ thuộc tính.' }),
       attributeBox,
     ]),
-    el('section', { className: CARD_CLASS, attrs: { 'aria-labelledby': 'materials-title' } }, [
-      SectionTitle('Vật liệu tái sử dụng', 'materials-title'),
-      el('p', { className: 'text-sm text-stone-600', text: 'Khối lượng vật liệu được tái sử dụng trong một sản phẩm (gram). Khách thấy mục này ở trang sản phẩm.' }),
-      materialsField.element,
+    Section('story-title', 'Câu chuyện và vật liệu', 'book', [originField,
+      el('div', { className: 'space-y-2' }, [
+        el('p', { className: 'text-sm font-medium text-stone-700', text: 'Vật liệu tái sử dụng' }),
+        el('p', { className: 'text-xs text-stone-500', text: 'Khách thấy tên vật liệu cùng ảnh minh họa ở mục "Câu chuyện của món đồ" (tên có Gỗ, Thủy tinh, Giấy hoặc Nhựa thì hiện ảnh nhóm đó).' }),
+        materialsField.element,
+      ]),
     ]),
   ];
 
@@ -111,15 +121,13 @@ export function ProductForm({ product, categories, materials, onSaved }) {
   }
 
   // ----- Đọc và kiểm tra dữ liệu -----
-  const form = el('form', { className: 'space-y-6', attrs: { novalidate: true } }, [
+  const form = el('form', { className: 'space-y-6', attrs: { id: formId, novalidate: true } }, [
     basicSection,
     ...extraSections,
     formError,
-    el('div', { className: 'flex justify-end' }, [submit]),
   ]);
 
   function readBasic() {
-    clearFormErrors(form);
     formError.textContent = '';
     const f = form.elements;
     const name = f.productName.value.trim();
@@ -129,16 +137,14 @@ export function ProductForm({ product, categories, materials, onSaved }) {
     const categoryId = Number(categorySelect.value);
     const isRecycled = recycled.querySelector('input').checked;
     const isHandmade = handmade.querySelector('input').checked;
-    let valid = true;
-
-    if (!name) { setFieldError(form, 'productName', 'Vui lòng nhập tên sản phẩm.'); valid = false; }
-    if (!SLUG_PATTERN.test(slug)) { setFieldError(form, 'slug', 'Chỉ gồm chữ thường không dấu, số và dấu gạch ngang.'); valid = false; }
-    if (priceText === '' || !Number.isInteger(price) || price < 0 || price > MAX_PRICE) {
-      setFieldError(form, 'price', 'Giá là số nguyên từ 0 trở lên.'); valid = false;
-    }
-    if (!categoryId) { formError.textContent = 'Vui lòng chọn danh mục.'; valid = false; }
-    else if (!isRecycled && !isHandmade) { formError.textContent = 'Chọn ít nhất một dòng sản phẩm: Tái chế hoặc Handmade.'; valid = false; }
-    if (!valid) return null;
+    const valid = checkFields(form, [
+      ['productName', !name, 'Vui lòng nhập tên sản phẩm.'],
+      ['slug', !SLUG_PATTERN.test(slug), 'Chỉ gồm chữ thường không dấu, số và dấu gạch ngang.'],
+      ['price', priceText === '' || !Number.isInteger(price) || price < 0 || price > MAX_PRICE, 'Giá là số nguyên từ 0 trở lên.'],
+    ]);
+    if (!categoryId) formError.textContent = 'Vui lòng chọn danh mục.';
+    else if (!isRecycled && !isHandmade) formError.textContent = 'Chọn ít nhất một dòng sản phẩm: Tái chế hoặc Handmade.';
+    if (!valid || formError.textContent) return null;
 
     return {
       categoryId, name, slug, price, saleType: saleTypeSelect.value, isRecycled, isHandmade,
@@ -148,7 +154,8 @@ export function ProductForm({ product, categories, materials, onSaved }) {
 
   async function create(data) {
     const id = await createProduct(data);
-    window.location.assign(`/admin/products.html?id=${id}&created=1`);
+    showToast('Đã tạo bản nháp. Bổ sung thuộc tính, vật liệu, ảnh rồi đăng bán.', 'success', 6000);
+    onCreated?.(id);
   }
 
   async function save(data) {
@@ -170,17 +177,12 @@ export function ProductForm({ product, categories, materials, onSaved }) {
     event.preventDefault();
     const data = readBasic();
     if (!data) return;
-    runWithLoading(submit, async () => {
-      try {
-        await (isNew ? create(data) : save(data));
-      } catch (error) {
-        formError.textContent = toUserMessage(error);
-      }
-    }, 'Đang lưu...');
+    submitForm(submit, formError, () => (isNew ? create(data) : save(data)), { busy: 'Đang lưu...' });
   });
 
   return {
     element: form,
+    submit,
     update(latest) {
       current = latest;
       // Đang bán thì không đổi được danh mục (database chặn); phải chuyển về bản nháp trước

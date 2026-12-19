@@ -2,13 +2,15 @@
 // các hàm admin_* trong database kiểm tra (is_admin()).
 import { supabase } from '../lib/supabase.js';
 import { PAGE_SIZE, PRODUCT_IMAGE_BUCKET } from '../config/constants.js';
+import { one } from '../lib/format.js';
 
 // ---------- Đơn hàng ----------
 /**
- * @param {{ status?: string, needsRefund?: boolean, page?: number }} [options]
+ * @param {{ status?: string, needsRefund?: boolean, keyword?: string, page?: number }} [options]
+ *   keyword: tìm theo mã đơn hoặc tên người nhận.
  *   needsRefund: chỉ lấy đơn đã hủy nhưng khách đã thanh toán (cần hoàn tiền).
  */
-export async function listOrders({ status, needsRefund = false, page = 1 } = {}) {
+export async function listOrders({ status, needsRefund = false, keyword = '', page = 1 } = {}) {
   const from = (page - 1) * PAGE_SIZE;
   // !inner: lọc theo thanh toán thì chỉ giữ đơn có thanh toán khớp điều kiện
   const payments = needsRefund ? 'payments!inner ( method, status )' : 'payments ( method, status )';
@@ -16,12 +18,16 @@ export async function listOrders({ status, needsRefund = false, page = 1 } = {})
     .from('orders')
     .select(`id, order_code, status, total_amount, recipient_name, created_at, ${payments}`, { count: 'exact' })
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false }) // phụ: nhiều dòng cùng created_at thì thứ tự vẫn cố định, tránh lặp/sót khi sang trang
     .range(from, from + PAGE_SIZE - 1);
   if (needsRefund) {
     query = query.eq('status', 'CANCELLED').eq('payments.status', 'PAID');
   } else if (status) {
     query = query.eq('status', status);
   }
+  // Bỏ ký tự có nghĩa đặc biệt trong bộ lọc or() và LIKE để không làm hỏng câu truy vấn
+  const term = keyword.replace(/[,()%_\\*]/g, ' ').trim();
+  if (term) query = query.or(`order_code.ilike.%${term}%,recipient_name.ilike.%${term}%`);
   const { data, error, count } = await query;
   if (error) throw error;
   return { items: data, total: count ?? 0 };
@@ -63,13 +69,13 @@ export async function markRefunded(orderId) {
 export async function listInventory() {
   const { data, error } = await supabase
     .from('products')
-    .select('id, name, sale_type, status, inventories ( on_hand, reserved, updated_at )')
+    .select('id, name, sale_type, status, inventories ( on_hand, reserved, updated_at ), product_images ( storage_path, is_primary, sort_order )')
     .neq('status', 'ARCHIVED')
     .order('name')
     .limit(1000);
   if (error) throw error;
   return data.map((p) => {
-    const inv = (Array.isArray(p.inventories) ? p.inventories[0] : p.inventories) ?? { on_hand: 0, reserved: 0 };
+    const inv = one(p.inventories) ?? { on_hand: 0, reserved: 0 };
     return { ...p, onHand: inv.on_hand, reserved: inv.reserved, available: Math.max(0, inv.on_hand - inv.reserved) };
   });
 }
@@ -81,6 +87,7 @@ export async function listInventoryTransactions(productId, limit = 50) {
     .select('id, type, quantity, note, created_at, orders ( order_code ), profiles ( full_name )')
     .eq('product_id', productId)
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false }) // phụ: nhiều dòng cùng created_at thì thứ tự vẫn cố định, tránh lặp/sót khi sang trang
     .limit(limit);
   if (error) throw error;
   return data;
@@ -105,6 +112,7 @@ export async function listUsers({ page = 1, role, status, keyword } = {}) {
     .from('profiles')
     .select('id, email, full_name, phone, role, status, created_at, orders ( count )', { count: 'exact' })
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false }) // phụ: nhiều dòng cùng created_at thì thứ tự vẫn cố định, tránh lặp/sót khi sang trang
     .range(from, from + PAGE_SIZE - 1);
   if (role) query = query.eq('role', role);
   if (status) query = query.eq('status', status);
@@ -122,12 +130,32 @@ export async function setUserStatus(userId, status) {
 }
 
 // ---------- Thống kê ----------
+/**
+ * Thống kê tổng quan. Hàm SQL lấy tên sản phẩm từ đơn hàng (tên tại lúc đặt), nên nếu sau đó sản phẩm được
+ * đổi tên thì bảng "bán chạy" sẽ hiện tên cũ. Ở đây đổi sang tên HIỆN TẠI và gắn trạng thái sản phẩm
+ * (ẩn / lưu trữ...) để khớp với trang bán hàng. Không đọc được thì giữ nguyên tên cũ (chỉ là phần hiển thị).
+ */
 export async function getDashboardStats(from, to) {
   const { data, error } = await supabase.rpc('admin_dashboard_stats', {
     p_from: from.toISOString(), p_to: to.toISOString(),
   });
   if (error) throw error;
-  return data;
+
+  const top = data?.top_products ?? [];
+  if (top.length === 0) return data;
+  const { data: rows, error: productError } = await supabase
+    .from('products')
+    .select('id, name, status')
+    .in('id', top.map((item) => item.product_id));
+  if (productError) return data;
+  const current = new Map(rows.map((row) => [row.id, row]));
+  return {
+    ...data,
+    top_products: top.map((item) => {
+      const product = current.get(item.product_id);
+      return product ? { ...item, name: product.name, status: product.status } : item;
+    }),
+  };
 }
 
 // ---------- Sản phẩm ----------
@@ -142,6 +170,7 @@ export async function listAdminProducts({ status, keyword, page = 1 } = {}) {
     .select(`id, name, slug, price, sale_type, status, created_at, categories ( name ),
              product_images ( storage_path, sort_order, is_primary ), inventories ( on_hand, reserved )`, { count: 'exact' })
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false }) // phụ: nhiều dòng cùng created_at thì thứ tự vẫn cố định, tránh lặp/sót khi sang trang
     .range(from, from + PAGE_SIZE - 1);
   if (status) query = query.eq('status', status);
   const term = keyword?.trim();
@@ -266,12 +295,18 @@ export async function saveProductMaterials(productId, materials) {
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // khớp giới hạn của bucket
 
+/** Tên file ngẫu nhiên. crypto.randomUUID chỉ có trên HTTPS/localhost, còn getRandomValues dùng được cả khi mở bằng địa chỉ IP trong mạng LAN. */
+function randomFileId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export async function uploadProductImage(productId, file) {
   if (!ALLOWED_IMAGE_TYPES.includes(file.type)) throw new Error('INVALID_IMAGE_TYPE');
   if (file.size > MAX_IMAGE_BYTES) throw new Error('IMAGE_TOO_LARGE');
 
   const extension = file.type.split('/')[1];
-  const path = `${productId}/${crypto.randomUUID()}.${extension}`;
+  const path = `${productId}/${randomFileId()}.${extension}`;
   const { error } = await supabase.storage.from(PRODUCT_IMAGE_BUCKET).upload(path, file, {
     contentType: file.type,
     upsert: false,
@@ -324,13 +359,17 @@ export async function listAdminCategories() {
   return data.map((c) => ({ ...c, productCount: c.products?.[0]?.count ?? 0 }));
 }
 
-/** Tạo (id = null) hoặc sửa danh mục. */
+/** Tạo (id = null) hoặc sửa danh mục; trả về id của danh mục. */
 export async function saveCategory(id, { name, slug, description, isActive, sortOrder }) {
   const row = { name, slug, description: description || null, is_active: isActive, sort_order: sortOrder };
-  const { error } = id
-    ? await supabase.from('categories').update(row).eq('id', id)
-    : await supabase.from('categories').insert(row);
+  if (id) {
+    const { error } = await supabase.from('categories').update(row).eq('id', id);
+    if (error) throw error;
+    return id;
+  }
+  const { data, error } = await supabase.from('categories').insert(row).select('id').single();
   if (error) throw error;
+  return data.id;
 }
 
 /** Chỉ xóa được danh mục chưa có sản phẩm (database chặn bằng khóa ngoại -> lỗi 23503). */
@@ -348,12 +387,19 @@ export async function listAttributes() {
   return data.map((a) => ({ ...a, attribute_options: [...a.attribute_options].sort((x, y) => x.sort_order - y.sort_order || x.id - y.id) }));
 }
 
-/** Tạo thuộc tính, hoặc sửa tên / đơn vị. Mã, kiểu dữ liệu, chọn nhiều không đổi sau khi tạo (dữ liệu cũ sẽ sai). */
+/** Tạo thuộc tính, hoặc sửa tên / đơn vị; trả về id. Mã, kiểu dữ liệu, chọn nhiều không đổi sau khi tạo (dữ liệu cũ sẽ sai). */
 export async function saveAttribute(id, { code, name, dataType, unit, isMultiValue }) {
-  const { error } = id
-    ? await supabase.from('attributes').update({ name, unit: unit || null }).eq('id', id)
-    : await supabase.from('attributes').insert({ code, name, data_type: dataType, unit: unit || null, is_multi_value: isMultiValue });
+  if (id) {
+    const { error } = await supabase.from('attributes').update({ name, unit: unit || null }).eq('id', id);
+    if (error) throw error;
+    return id;
+  }
+  const { data, error } = await supabase.from('attributes')
+    .insert({ code, name, data_type: dataType, unit: unit || null, is_multi_value: isMultiValue })
+    .select('id')
+    .single();
   if (error) throw error;
+  return data.id;
 }
 
 export async function deleteAttribute(id) {
@@ -361,9 +407,14 @@ export async function deleteAttribute(id) {
   if (error) throw error;
 }
 
+/** Thêm một lựa chọn (ví dụ một màu mới) cho thuộc tính; trả về dòng vừa tạo { id, value, sort_order }. */
 export async function addAttributeOption(attributeId, value, sortOrder) {
-  const { error } = await supabase.from('attribute_options').insert({ attribute_id: attributeId, value, sort_order: sortOrder });
+  const { data, error } = await supabase.from('attribute_options')
+    .insert({ attribute_id: attributeId, value, sort_order: sortOrder })
+    .select('id, value, sort_order')
+    .single();
   if (error) throw error;
+  return data;
 }
 
 /** Xóa được khi chưa sản phẩm nào chọn lựa chọn này (khóa ngoại -> 23503). */
@@ -430,11 +481,6 @@ export async function saveKnowledgeEntry(id, { type, title, content, isActive, s
   if (error) throw error;
 }
 
-export async function setKnowledgeEntryActive(id, isActive, updatedBy) {
-  const { error } = await supabase.from('knowledge_entries').update({ is_active: isActive, updated_by: updatedBy ?? null }).eq('id', id);
-  if (error) throw error;
-}
-
 export async function deleteKnowledgeEntry(id) {
   const { error } = await supabase.from('knowledge_entries').delete().eq('id', id);
   if (error) throw error;
@@ -454,6 +500,7 @@ export async function listAdminReviews({ page = 1, visibility = '', rating = nul
     .select(`id, rating, comment, is_visible, created_at,
              order_items!inner ( product_id, product_name, orders ( order_code, profiles ( full_name, email ) ) )`, { count: 'exact' })
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false }) // phụ: nhiều dòng cùng created_at thì thứ tự vẫn cố định, tránh lặp/sót khi sang trang
     .range(from, from + PAGE_SIZE - 1);
   if (visibility) query = query.eq('is_visible', visibility === 'visible');
   if (rating) query = query.eq('rating', rating);

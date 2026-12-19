@@ -1,60 +1,60 @@
-import { initPage, PageHeading } from '../app.js';
-import { el, render } from '../lib/dom.js';
-import { toUserMessage } from '../lib/errors.js';
+import { initPage } from '../app.js';
+import { el } from '../lib/dom.js';
 import { getFavorites, removeFavorite } from '../services/favorites.js';
 import { addToCart } from '../services/cart.js';
-import { getImageUrl, getAvailable, getPrimaryImagePath } from '../services/products.js';
-import { LoadingSkeleton, EmptyState, ErrorState } from '../components/common/States.js';
-import { PriceDisplay } from '../components/common/Display.js';
-import { Button, ButtonLink, runWithLoading } from '../components/ui/Button.js';
-import { showToast } from '../components/ui/Toast.js';
-import { ProductLineTags } from '../components/product/ProductCard.js';
+import { getAvailable, getPrimaryImagePath, attachImagePaths } from '../services/products.js';
+import { LoadingSkeleton, loadInto } from '../components/common/States.js';
+import { renderLeafPage } from '../components/common/LeafPage.js';
+import { ButtonLink, runAction } from '../components/ui/Button.js';
+import { Icon } from '../components/ui/Icon.js';
+import { ProductCard } from '../components/product/ProductCard.js';
 
-/** Một dòng yêu thích. product = null khi sản phẩm đã ngừng bán (RLS ẩn đi). */
-function FavoriteItem({ favorite, onRemoved }) {
-  const product = favorite.products;
-  const available = product ? getAvailable(product) : 0;
+// Luôn 2 sản phẩm một hàng (cả trên điện thoại)
+const FAVORITES_GRID_CLASS = 'grid grid-cols-2 gap-x-5 gap-y-10 px-1 pb-10 sm:gap-x-12 sm:gap-y-14';
 
-  const removeButton = Button({ label: 'Bỏ yêu thích', variant: 'ghost', className: 'text-sm' });
-  removeButton.addEventListener('click', () => runWithLoading(removeButton, async () => {
-    try {
-      await removeFavorite(favorite.product_id);
-      onRemoved();
-    } catch (error) {
-      showToast(toUserMessage(error), 'error');
-    }
-  }, 'Đang bỏ...'));
+const ACTION_BASE = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-full text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60';
 
-  const cartButton = product
-    ? Button({ label: available > 0 ? 'Thêm vào giỏ' : 'Hết hàng', disabled: available <= 0, className: 'text-sm' })
-    : null;
-  cartButton?.addEventListener('click', () => runWithLoading(cartButton, async () => {
-    try {
-      await addToCart(product.id, 1);
-      showToast('Đã thêm vào giỏ hàng', 'success');
-    } catch (error) {
-      showToast(toUserMessage(error), 'error');
-    }
-  }, 'Đang thêm...'));
+/** Nút "Bỏ yêu thích" dạng trái tim đặc. */
+function RemoveButton({ productId, label, onRemoved }) {
+  const button = el('button', {
+    className: `${ACTION_BASE} size-10 shrink-0 border border-earth-300 bg-white text-earth-700 hover:bg-cream-100`,
+    attrs: { type: 'button', 'aria-label': label, title: 'Bỏ yêu thích' },
+  }, [Icon({ name: 'heart', filled: true })]);
+  button.addEventListener('click', async () => {
+    if (await runAction(button, () => removeFavorite(productId), { busy: '...' })) onRemoved();
+  });
+  return button;
+}
 
-  const imageUrl = product ? getImageUrl(getPrimaryImagePath(product)) : null;
-  const href = product ? `/product.html?slug=${encodeURIComponent(product.slug)}` : null;
+/** Một ô yêu thích: thẻ sản phẩm dùng chung + hàng nút bên dưới. favorite.products = null khi sản phẩm đã ngừng bán (RLS ẩn). */
+function FavoriteTile({ favorite, product, index, onRemoved }) {
+  const stagger = 'sm:nth-[2n]:mt-10'; // cột phải hạ thấp xuống như tranh treo so le
 
-  return el('li', { className: 'flex gap-4 rounded-xl bg-white p-3 shadow-sm ring-1 ring-cream-200' }, [
-    el('div', { className: 'h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-cream-100 sm:h-28 sm:w-28' }, [
-      imageUrl ? el('img', { className: 'h-full w-full object-cover', attrs: { src: imageUrl, alt: product.name, loading: 'lazy' } }) : null,
+  if (!product) {
+    return el('li', { className: `flex flex-col gap-3 ${stagger}` }, [
+      el('div', { className: 'flex aspect-4/3 items-center justify-center rounded-sm bg-white p-4 text-center text-sm text-stone-500 shadow-md ring-1 ring-cream-200' }, [
+        'Sản phẩm không còn được bán',
+      ]),
+      el('div', { className: 'flex justify-center' }, [
+        RemoveButton({ productId: favorite.product_id, label: 'Xóa khỏi danh sách yêu thích', onRemoved }),
+      ]),
+    ]);
+  }
+
+  const soldOut = product.available <= 0;
+  const cartButton = el('button', {
+    className: `${ACTION_BASE} flex-1 bg-brand-700 px-4 text-white hover:bg-brand-800`,
+    text: soldOut ? 'Hết hàng' : 'Thêm vào giỏ',
+    attrs: { type: 'button', disabled: soldOut },
+  });
+  cartButton.addEventListener('click', () => runAction(cartButton, () => addToCart(product.id, 1), { busy: 'Đang thêm...', success: 'Đã thêm vào giỏ hàng' }));
+
+  return el('li', { className: `flex flex-col gap-3 ${stagger}` }, [
+    ProductCard({ product, index, landscape: true }),
+    el('div', { className: 'flex items-center gap-2 px-1' }, [
+      cartButton,
+      RemoveButton({ productId: product.id, label: `Bỏ "${product.name}" khỏi yêu thích`, onRemoved }),
     ]),
-    el('div', { className: 'flex min-w-0 flex-1 flex-col gap-1' }, product
-      ? [
-          ProductLineTags({ product }),
-          el('a', { className: 'line-clamp-2 font-medium text-stone-800 hover:text-brand-700', text: product.name, attrs: { href } }),
-          PriceDisplay({ amount: product.price, className: 'text-sm' }),
-          el('div', { className: 'mt-auto flex flex-wrap gap-2 pt-2' }, [cartButton, removeButton]),
-        ]
-      : [
-          el('p', { className: 'font-medium text-stone-500', text: 'Sản phẩm không còn được bán' }),
-          el('div', { className: 'mt-auto pt-2' }, [removeButton]),
-        ]),
   ]);
 }
 
@@ -63,26 +63,29 @@ initPage({
   access: 'customer',
   render: async (main) => {
     const list = el('div');
-    render(main, PageHeading('Sản phẩm yêu thích'), list);
+    renderLeafPage(main, { id: 'favorites-title', title: 'Yêu thích', className: 'mx-auto max-w-4xl py-10' }, [list]);
 
-    async function load() {
-      render(list, LoadingSkeleton({ count: 4 }));
-      try {
-        const favorites = await getFavorites();
-        if (favorites.length === 0) {
-          render(list, EmptyState({
-            title: 'Chưa có sản phẩm yêu thích',
-            message: 'Bấm "Yêu thích" ở trang sản phẩm để lưu lại món bạn thích.',
-            action: ButtonLink({ label: 'Xem sản phẩm', href: '/products.html', variant: 'secondary' }),
-          }));
-          return;
-        }
-        render(list, el('ul', { className: 'grid gap-3 md:grid-cols-2' },
-          favorites.map((favorite) => FavoriteItem({ favorite, onRemoved: load }))));
-      } catch (error) {
-        render(list, ErrorState({ message: toUserMessage(error), onRetry: load }));
-      }
-    }
+    const load = loadInto(list, {
+      load: getFavorites,
+      keep: true,
+      skeleton: () => LoadingSkeleton({ count: 4 }),
+      empty: {
+        title: 'Chưa có sản phẩm yêu thích',
+        message: 'Bấm trái tim ở trang sản phẩm để lưu lại món bạn thích.',
+        action: ButtonLink({ label: 'Xem sản phẩm', href: '/products.html' }),
+      },
+      draw: async (favorites) => {
+        // Đưa dữ liệu về dạng thẻ sản phẩm dùng chung (giống kết quả search_products)
+        const products = favorites.map(({ products: p }) => (p ? { ...p, image_path: getPrimaryImagePath(p), available: getAvailable(p) } : null));
+        await attachImagePaths(products.filter(Boolean));
+        return [
+          el('p', { className: 'mb-8 -mt-4 text-center text-sm text-stone-500', text: `${favorites.length} sản phẩm bạn đã lưu` }),
+          el('ul', { className: FAVORITES_GRID_CLASS }, favorites.map((favorite, index) => FavoriteTile({
+            favorite, product: products[index], index, onRemoved: load,
+          }))),
+        ];
+      },
+    });
     await load();
   },
 });

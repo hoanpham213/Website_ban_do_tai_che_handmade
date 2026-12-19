@@ -21,6 +21,15 @@ const pages = [
 
 export default defineConfig({
   plugins: [tailwindcss()],
+
+  // ---- Chạy thử trên máy khác cùng mạng LAN (chỉ dùng khi cần test) ----
+  // Bật: máy khác mở http://<IP máy này>:5173 (Vite in địa chỉ ở dòng "Network" khi chạy npm run dev).
+  // Không cần nữa: comment 3 dòng server bên dưới lại, chỉ còn http://localhost:5173 như cũ.
+  // Lưu ý: thêm http://<IP>:5173/** vào Supabase > Authentication > URL Configuration > Redirect URLs.
+  server: {
+    host: true,
+  },
+
   build: {
     rollupOptions: {
       input: Object.fromEntries(pages.map((page) => [page.replace('/', '-'), resolve(root, `${page}.html`)])),

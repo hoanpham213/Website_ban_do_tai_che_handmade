@@ -1,9 +1,9 @@
 import { el } from '../../lib/dom.js';
 import { SITE } from '../../config/site.js';
-import { toUserMessage } from '../../lib/errors.js';
+import { EMAIL_PATTERN } from '../../config/constants.js';
 import { signIn, signInWithProvider } from '../../services/auth.js';
-import { FormField, setFieldError, clearFormErrors } from '../ui/FormField.js';
-import { Button, runWithLoading } from '../ui/Button.js';
+import { FormField, FormError, checkFields, submitForm } from '../ui/FormField.js';
+import { Button } from '../ui/Button.js';
 import { Icon } from '../ui/Icon.js';
 
 const SOCIAL_LABELS = { google: 'Tiếp tục với Google', facebook: 'Tiếp tục với Facebook' };
@@ -18,13 +18,7 @@ function SocialButtons(formError) {
       className: 'flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-stone-100 px-4 text-sm font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-60',
       attrs: { type: 'button' },
     }, [Icon({ name: provider }), SOCIAL_LABELS[provider]]);
-    button.addEventListener('click', () => runWithLoading(button, async () => {
-      try {
-        await signInWithProvider(provider);
-      } catch (error) {
-        formError.textContent = toUserMessage(error);
-      }
-    }, 'Đang chuyển trang...'));
+    button.addEventListener('click', () => submitForm(button, formError, () => signInWithProvider(provider), { busy: 'Đang chuyển trang...' }));
     return button;
   });
 
@@ -45,7 +39,7 @@ function SocialButtons(formError) {
  *   onSwitchToRegister: nếu có (trong hộp thoại) thì bấm "Đăng ký" sẽ đổi sang form đăng ký thay vì chuyển trang
  */
 export function LoginForm({ onSuccess, onSwitchToRegister }) {
-  const formError = el('p', { className: 'text-sm text-red-700', attrs: { role: 'alert' } });
+  const formError = FormError({ collapse: false });
   const submit = Button({ label: 'Đăng nhập', type: 'submit', className: 'w-full rounded-full' });
   const form = el('form', { className: 'space-y-4', attrs: { novalidate: true } }, [
     FormField({ name: 'email', label: 'Email', type: 'email', required: true, autocomplete: 'email' }),
@@ -59,24 +53,16 @@ export function LoginForm({ onSuccess, onSwitchToRegister }) {
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    clearFormErrors(form);
-    formError.textContent = '';
     const email = form.email.value.trim();
     const password = form.password.value;
-
-    let valid = true;
-    if (!/^\S+@\S+\.\S+$/.test(email)) { setFieldError(form, 'email', 'Email không hợp lệ.'); valid = false; }
-    if (!password) { setFieldError(form, 'password', 'Vui lòng nhập mật khẩu.'); valid = false; }
-    if (!valid) return;
-
-    runWithLoading(submit, async () => {
-      try {
-        await signIn({ email, password });
-        onSuccess();
-      } catch (error) {
-        formError.textContent = toUserMessage(error);
-      }
-    }, 'Đang đăng nhập...');
+    if (!checkFields(form, [
+      ['email', !EMAIL_PATTERN.test(email), 'Email không hợp lệ.'],
+      ['password', !password, 'Vui lòng nhập mật khẩu.'],
+    ])) return;
+    submitForm(submit, formError, async () => {
+      await signIn({ email, password });
+      onSuccess();
+    }, { busy: 'Đang đăng nhập...' });
   });
 
   return el('div', { className: 'space-y-5' }, [

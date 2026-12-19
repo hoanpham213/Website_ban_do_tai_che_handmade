@@ -1,4 +1,4 @@
-import { el } from '../../lib/dom.js';
+import { el, goToLogin } from '../../lib/dom.js';
 import { toUserMessage } from '../../lib/errors.js';
 import { isFavorite, addFavorite, removeFavorite } from '../../services/favorites.js';
 import { Icon } from '../ui/Icon.js';
@@ -15,7 +15,7 @@ export function FavoriteButton({ productId, profile }) {
 
   const label = el('span', { text: 'Yêu thích' });
   const button = el('button', {
-    className: 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-4 text-sm font-medium '
+    className: 'inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-stone-300 bg-white px-6 text-base font-medium '
       + 'text-stone-700 hover:bg-cream-100 aria-pressed:border-earth-500 aria-pressed:text-earth-700 disabled:opacity-60',
     attrs: { type: 'button', 'aria-pressed': 'false' },
   });
@@ -29,7 +29,7 @@ export function FavoriteButton({ productId, profile }) {
 
   button.addEventListener('click', async () => {
     if (!profile) {
-      window.location.assign(`/login.html?next=${encodeURIComponent(location.pathname + location.search)}`);
+      goToLogin();
       return;
     }
     if (busy) return; // chặn bấm liên tục

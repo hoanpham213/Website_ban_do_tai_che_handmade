@@ -1,23 +1,21 @@
 import { initPage, PageHeading } from '../../app.js';
 import { el, render, getQueryParam } from '../../lib/dom.js';
-import { toUserMessage } from '../../lib/errors.js';
-import { formatPrice } from '../../lib/format.js';
+import { formatPrice, one } from '../../lib/format.js';
 import { listAdminProducts } from '../../services/admin.js';
-import { getCategories, getImageUrl, getPrimaryImagePath } from '../../services/products.js';
-import { PRODUCT_STATUS, PAGE_SIZE } from '../../config/constants.js';
-import { LoadingSkeleton, EmptyState, ErrorState } from '../../components/common/States.js';
-import { StatusBadge, Pagination } from '../../components/common/Display.js';
-import { Breadcrumb } from '../../components/common/Breadcrumb.js';
-import { ButtonLink } from '../../components/ui/Button.js';
-import { showToast } from '../../components/ui/Toast.js';
-import { SelectControl, CONTROL_CLASS } from '../../components/admin/fields.js';
-import { ProductForm } from '../../components/admin/ProductForm.js';
-import { ProductEditor } from '../../components/admin/ProductEditor.js';
+import { getImageUrl, getPrimaryImagePath } from '../../services/products.js';
+import { PRODUCT_STATUS } from '../../config/constants.js';
+import { StatusBadge } from '../../components/common/Display.js';
+import { Button, PillButton } from '../../components/ui/Button.js';
+import { SearchInput } from '../../components/ui/SearchInput.js';
+import { AdminList } from '../../components/admin/AdminList.js';
+import { Dropdown } from '../../components/ui/Dropdown.js';
+import { AdminTabs, AdminTabBreadcrumb } from '../../components/admin/AdminTabs.js';
+import { openProductDrawer } from '../../components/admin/ProductDrawer.js';
+import { ZoomButton } from '../../components/ui/ImageViewer.js';
 
 const LIST_URL = '/admin/products.html';
-const one = (value) => (Array.isArray(value) ? value[0] : value);
 
-// ---------- Danh sách ----------
+// ---------- Trạng thái danh sách (bộ lọc, trang) nằm trên URL ----------
 function readListState() {
   const params = new URLSearchParams(window.location.search);
   const status = params.get('status');
@@ -28,137 +26,113 @@ function readListState() {
   };
 }
 
-function writeListState(state) {
+function listQuery(state) {
   const params = new URLSearchParams();
   if (state.status) params.set('status', state.status);
   if (state.keyword) params.set('q', state.keyword);
   if (state.page > 1) params.set('page', state.page);
   const query = params.toString();
-  history.pushState(null, '', query ? `?${query}` : LIST_URL);
+  return query ? `?${query}` : LIST_URL;
 }
 
-function ProductRow(product) {
+// ---------- Thẻ sản phẩm: bấm ảnh chỉ để xem ảnh lớn; muốn sửa phải bấm nút "Sửa" ----------
+function ProductCard(product, onEdit) {
   const imagePath = getPrimaryImagePath(product);
   const url = imagePath ? getImageUrl(imagePath) : null;
   const stock = one(product.inventories);
-  return el('li', { className: 'flex flex-wrap items-center gap-3 rounded-xl bg-white p-3 shadow-sm ring-1 ring-cream-200 sm:flex-nowrap' }, [
-    el('div', { className: 'h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-cream-100' }, [
-      url ? el('img', { className: 'h-full w-full object-cover', attrs: { src: url, alt: '', loading: 'lazy', width: 64, height: 64 } }) : null,
-    ]),
-    el('div', { className: 'min-w-0 flex-1' }, [
-      el('a', {
-        className: 'block truncate font-medium text-stone-900 hover:text-brand-700', text: product.name,
-        attrs: { href: `${LIST_URL}?id=${product.id}` },
-      }),
-      el('p', { className: 'text-sm text-stone-600', text: `${product.categories?.name ?? '—'} · ${formatPrice(product.price)}` }),
+  // overflow-hidden + ảnh absolute: ảnh cao hay thấp đến đâu khung vẫn cố định 4:3, mọi thẻ bằng nhau
+  const frameClass = 'relative block aspect-4/3 w-full shrink-0 overflow-hidden bg-cream-100';
+  const picture = url
+    ? el('img', { className: 'absolute inset-0 h-full w-full object-cover', attrs: { src: url, alt: product.name, loading: 'lazy', width: 300, height: 300 } })
+    : null;
+  const badge = el('span', { className: 'absolute left-2 top-2' }, [StatusBadge({ status: product.status, statusMap: PRODUCT_STATUS })]);
+  const frame = url
+    ? ZoomButton({ src: url, alt: product.name, className: frameClass, children: [picture, badge] })
+    : el('div', { className: frameClass }, [badge]);
+
+  return el('li', {
+    className: 'flex flex-col overflow-hidden rounded-2xl border border-earth-300/70 bg-cream-50/70 shadow-sm transition hover:shadow-md',
+  }, [
+    frame,
+    el('div', { className: 'flex flex-1 flex-col gap-1 p-3' }, [
+      el('p', { className: 'line-clamp-2 min-h-12 text-base font-medium leading-6 text-stone-900', text: product.name }),
+      el('p', { className: 'text-sm text-stone-600', text: product.categories?.name ?? '—' }),
+      // Giá bên trái, nút "Sửa" nhỏ gọn bên phải: không chiếm riêng một dòng
+      el('div', { className: 'mt-1 flex items-center justify-between gap-2' }, [
+        el('p', { className: 'text-base font-semibold text-earth-700', text: formatPrice(product.price) }),
+        PillButton({ label: 'Sửa', ariaLabel: `Sửa ${product.name}`, onClick: () => onEdit(product.id) }),
+      ]),
       el('p', { className: 'text-xs text-stone-500', text: stock ? `Tồn ${stock.on_hand} · còn bán ${Math.max(0, stock.on_hand - stock.reserved)}` : 'Chưa có dữ liệu kho' }),
     ]),
-    StatusBadge({ status: product.status, statusMap: PRODUCT_STATUS }),
-    ButtonLink({ label: 'Sửa', href: `${LIST_URL}?id=${product.id}`, variant: 'secondary' }),
   ]);
 }
 
 function renderList(main) {
-  let state = readListState();
-  const results = el('div', { className: 'space-y-4' });
-
-  const keywordInput = el('input', {
-    className: CONTROL_CLASS,
-    attrs: { type: 'search', name: 'q', value: state.keyword, placeholder: 'Tìm theo tên sản phẩm...', 'aria-label': 'Từ khóa', maxlength: 100 },
+  const list = AdminList({
+    state: readListState(),
+    fetch: listAdminProducts,
+    renderItem: (item) => ProductCard(item, openDrawerFor),
+    unit: 'sản phẩm',
+    emptyText: 'Chưa có sản phẩm nào. Bấm "Thêm sản phẩm" để tạo sản phẩm đầu tiên.',
+    filteredEmptyText: 'Không có sản phẩm phù hợp. Thử bỏ bớt bộ lọc.',
+    isFiltered: (state) => Boolean(state.status || state.keyword),
+    gridClass: 'grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5',
+    onApply: (state) => history.pushState(null, '', listQuery(state)),
   });
-  const statusSelect = SelectControl({
-    id: 'filter-status', name: 'status', value: state.status, placeholder: 'Tất cả trạng thái',
-    options: Object.entries(PRODUCT_STATUS).map(([value, meta]) => ({ value, label: meta.label })),
-  });
-  statusSelect.setAttribute('aria-label', 'Trạng thái');
+  const { load } = list;
 
-  const apply = (changes) => {
-    state = { ...state, ...changes };
-    writeListState(state);
-    load();
-  };
+  // Thanh tìm kiếm + lọc giống hệt trang cửa hàng (khung bo tròn, ô tìm kiếm có kính lúp, Dropdown dùng chung)
+  const search = SearchInput({ name: 'q', value: list.state.keyword, placeholder: 'Tìm theo tên sản phẩm...', ariaLabel: 'Từ khóa' });
+  const statusSelect = Dropdown({
+    ariaLabel: 'Trạng thái',
+    value: list.state.status,
+    align: 'right',
+    options: [{ value: '', label: 'Tất cả trạng thái' }, ...Object.entries(PRODUCT_STATUS).map(([value, meta]) => ({ value, label: meta.label }))],
+  });
   const filterForm = el('form', {
-    className: 'grid gap-3 sm:grid-cols-[1fr_14rem]', attrs: { role: 'search' },
-    on: { submit: (event) => { event.preventDefault(); apply({ keyword: keywordInput.value.trim(), page: 1 }); } },
-  }, [keywordInput, statusSelect]);
-  statusSelect.addEventListener('change', () => apply({ status: statusSelect.value, page: 1 }));
+    className: 'grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_14rem]',
+    attrs: { role: 'search' },
+    on: { submit: (event) => { event.preventDefault(); list.apply({ keyword: search.input.value.trim() }); } },
+  }, [search.element, statusSelect]);
+  const toolbar = el('div', { className: 'rounded-3xl bg-white/95 p-3 shadow-sm ring-1 ring-cream-200 sm:p-4' }, [filterForm]);
+  statusSelect.addEventListener('change', () => list.apply({ status: statusSelect.value }));
   window.addEventListener('popstate', () => {
-    state = readListState();
-    keywordInput.value = state.keyword;
-    statusSelect.value = state.status;
+    Object.assign(list.state, readListState());
+    search.input.value = list.state.keyword;
+    statusSelect.value = list.state.status;
     load();
   });
 
-  async function load() {
-    render(results, LoadingSkeleton({ count: 4 }));
-    try {
-      const { items, total } = await listAdminProducts(state);
-      if (items.length === 0) {
-        render(results, EmptyState({
-          title: state.status || state.keyword ? 'Không có sản phẩm phù hợp' : 'Chưa có sản phẩm nào',
-          message: state.status || state.keyword ? 'Thử bỏ bớt bộ lọc.' : 'Bấm "Thêm sản phẩm" để tạo sản phẩm đầu tiên.',
-        }));
-        return;
-      }
-      render(results,
-        el('p', { className: 'text-sm text-stone-600', text: `${total} sản phẩm` }),
-        el('ul', { className: 'space-y-3' }, items.map(ProductRow)),
-        Pagination({ page: state.page, total, pageSize: PAGE_SIZE, onChange: (page) => apply({ page }) }));
-    } catch (error) {
-      render(results, ErrorState({ message: toUserMessage(error), onRetry: load }));
-    }
+  // Mở ngăn kéo; địa chỉ trang có ?id=... (để gửi link / mở lại), đóng xong trả về địa chỉ danh sách
+  function openDrawerFor(productId) {
+    history.replaceState(null, '', `${LIST_URL}?id=${productId}`);
+    openProductDrawer({
+      productId,
+      onChanged: load,
+      onClose: () => history.replaceState(null, '', listQuery(list.state)),
+    });
   }
 
   render(main,
+    AdminTabBreadcrumb('products', 'list'),
     el('div', { className: 'mb-4 flex flex-wrap items-start justify-between gap-3' }, [
       PageHeading('Quản lý sản phẩm'),
-      ButtonLink({ label: '+ Thêm sản phẩm', href: `${LIST_URL}?id=new` }),
+      Button({ label: '+ Thêm sản phẩm', onClick: () => openDrawerFor('new') }),
     ]),
-    el('div', { className: 'space-y-4' }, [filterForm, results]));
+    AdminTabs('products', 'list'),
+    el('div', { className: 'space-y-3' }, [toolbar, list.element]));
+
+  // Liên kết cũ dạng /admin/products.html?id=12 (từ Tổng quan, Tồn kho, Đánh giá) mở thẳng ngăn kéo
+  const id = getQueryParam('id');
+  const productId = id === 'new' ? 'new' : Number(id);
+  if (id !== null && (productId === 'new' || (Number.isInteger(productId) && productId > 0))) {
+    openDrawerFor(productId);
+  }
   return load();
-}
-
-// ---------- Thêm mới ----------
-async function renderCreate(main) {
-  const categories = await getCategories();
-  const form = ProductForm({ product: null, categories, materials: [] });
-  render(main,
-    Breadcrumb({ items: [{ label: 'Sản phẩm', href: LIST_URL }, { label: 'Thêm sản phẩm' }] }),
-    PageHeading('Thêm sản phẩm', 'Lưu xong sẽ chuyển sang trang sửa để bổ sung thuộc tính, vật liệu và ảnh.'),
-    form.element);
-}
-
-// ---------- Sửa ----------
-async function renderEdit(main, productId) {
-  const editor = await ProductEditor({ productId });
-  if (!editor) {
-    render(main, EmptyState({
-      title: 'Không tìm thấy sản phẩm',
-      action: ButtonLink({ label: 'Về danh sách', href: LIST_URL, variant: 'secondary' }),
-    }));
-    return;
-  }
-  render(main,
-    Breadcrumb({ items: [{ label: 'Sản phẩm', href: LIST_URL }, { label: editor.name }] }),
-    PageHeading('Sửa sản phẩm'),
-    editor.element);
-  if (getQueryParam('created') === '1') {
-    showToast('Đã tạo bản nháp. Bổ sung thuộc tính, vật liệu, ảnh rồi đăng bán.', 'success', 6000);
-  }
 }
 
 initPage({
   title: 'Quản lý sản phẩm',
   access: 'admin',
-  render: async (main) => {
-    const id = getQueryParam('id');
-    if (id === null) return renderList(main);
-    if (id === 'new') return renderCreate(main);
-    const productId = Number(id);
-    if (!Number.isInteger(productId) || productId <= 0) {
-      render(main, EmptyState({ title: 'Không tìm thấy sản phẩm', action: ButtonLink({ label: 'Về danh sách', href: LIST_URL, variant: 'secondary' }) }));
-      return undefined;
-    }
-    return renderEdit(main, productId);
-  },
+  render: async (main) => renderList(main),
 });

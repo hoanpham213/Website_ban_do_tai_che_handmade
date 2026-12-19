@@ -1,9 +1,10 @@
 import { el, render } from '../../lib/dom.js';
-import { toUserMessage } from '../../lib/errors.js';
 import { listMyReviews, createReview } from '../../services/reviews.js';
-import { Button, runWithLoading } from '../ui/Button.js';
+import { Button } from '../ui/Button.js';
+import { FormError, submitForm } from '../ui/FormField.js';
+import { Card } from '../ui/Section.js';
 import { showToast } from '../ui/Toast.js';
-import { LoadingSkeleton, ErrorState } from '../common/States.js';
+import { LoadingSkeleton, loadInto } from '../common/States.js';
 import { StarRating } from '../product/ReviewSection.js';
 
 const MAX_RATING = 5;
@@ -13,7 +14,7 @@ const DUPLICATE_CODE = '23505';  // mỗi dòng hàng chỉ được đánh giá
 /** Form một đánh giá: chọn số sao (bắt buộc) + nhận xét (tùy chọn). */
 function ReviewForm({ orderItemId, onSaved, onCancel }) {
   let rating = 0;
-  const error = el('p', { className: 'text-sm text-red-700', attrs: { role: 'alert' } });
+  const error = FormError({ collapse: false });
 
   const stars = Array.from({ length: MAX_RATING }, (_, index) => {
     const value = index + 1;
@@ -40,22 +41,20 @@ function ReviewForm({ orderItemId, onSaved, onCancel }) {
   const cancel = Button({ label: 'Hủy', variant: 'ghost', onClick: onCancel });
 
   submit.addEventListener('click', () => {
-    error.textContent = '';
     if (rating < 1) { error.textContent = 'Vui lòng chọn số sao.'; return; }
-    runWithLoading(submit, async () => {
-      try {
-        await createReview({ orderItemId, rating, comment: comment.value });
-        showToast('Cảm ơn bạn đã đánh giá!', 'success');
-        await onSaved();
-      } catch (e) {
-        if (e?.code === DUPLICATE_CODE) {
-          showToast('Bạn đã đánh giá sản phẩm này rồi.', 'info');
-          await onSaved();
-          return;
-        }
-        error.textContent = toUserMessage(e);
-      }
-    }, 'Đang gửi...');
+    submitForm(submit, error, async () => {
+      await createReview({ orderItemId, rating, comment: comment.value });
+      showToast('Cảm ơn bạn đã đánh giá!', 'success');
+      await onSaved();
+    }, {
+      busy: 'Đang gửi...',
+      onError: (e) => {
+        if (e?.code !== DUPLICATE_CODE) return false;
+        showToast('Bạn đã đánh giá sản phẩm này rồi.', 'info');
+        onSaved();
+        return true;
+      },
+    });
   });
 
   return el('div', { className: 'mt-2 space-y-2 rounded-lg bg-cream-50 p-3' }, [
@@ -73,17 +72,13 @@ function ReviewForm({ orderItemId, onSaved, onCancel }) {
  */
 export function OrderReviews({ items }) {
   const body = el('div');
-  const section = el('section', { className: 'space-y-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-cream-200' }, [
-    el('h2', { className: 'font-semibold text-stone-900', text: 'Đánh giá sản phẩm' }),
-    body,
-  ]);
-
-  async function load() {
-    if (!body.hasChildNodes()) render(body, LoadingSkeleton({ count: 1 }));
-    try {
-      const reviews = await listMyReviews(items.map((item) => item.id));
+  const load = loadInto(body, {
+    load: () => listMyReviews(items.map((item) => item.id)),
+    keep: true,
+    skeleton: () => LoadingSkeleton({ count: 1 }),
+    draw: (reviews) => {
       const byItem = new Map(reviews.map((review) => [review.order_item_id, review]));
-      render(body, el('ul', { className: 'divide-y divide-cream-200' }, items.map((item) => {
+      return el('ul', { className: 'divide-y divide-cream-200' }, items.map((item) => {
         const review = byItem.get(item.id);
         const slot = el('div');
         const showForm = () => render(slot, ReviewForm({ orderItemId: item.id, onSaved: load, onCancel: () => render(slot, openButton) }));
@@ -99,12 +94,9 @@ export function OrderReviews({ items }) {
               ])
             : el('div', { className: 'mt-1' }, [slot]),
         ]);
-      })));
-    } catch (e) {
-      render(body, ErrorState({ message: toUserMessage(e), onRetry: load }));
-    }
-  }
-
+      }));
+    },
+  });
   load();
-  return section;
+  return Card('Đánh giá sản phẩm', [body]);
 }

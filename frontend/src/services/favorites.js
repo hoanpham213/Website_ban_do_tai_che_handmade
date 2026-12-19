@@ -19,13 +19,6 @@ export async function getFavorites() {
   return data;
 }
 
-/** Tập id sản phẩm đã yêu thích, dùng để tô trái tim trên danh sách sản phẩm. */
-export async function getFavoriteIds() {
-  const { data, error } = await supabase.from('favorites').select('product_id');
-  if (error) throw error;
-  return new Set(data.map((row) => row.product_id));
-}
-
 export async function isFavorite(productId) {
   const { data, error } = await supabase
     .from('favorites')

@@ -3,6 +3,7 @@ import { sendChatMessage } from '../../services/chatbot.js';
 import { toUserMessage } from '../../lib/errors.js';
 import { CHAT_MAX_LENGTH } from '../../config/constants.js';
 import { on, EVENTS } from '../../lib/events.js';
+import chatbotIconUrl from '../../assets/chatbot.webp';
 
 /** Nút chat nổi + khung hội thoại. Nội dung tin nhắn luôn hiển thị bằng textContent. */
 export function ChatWidget() {
@@ -31,12 +32,21 @@ export function ChatWidget() {
     messages,
     form,
   ]);
+  // Nút tròn chỉ có icon robot (không che nội dung). Chữ "Hỏi GOM" chỉ hiện khi rê chuột hoặc chọn bằng phím Tab.
   const toggle = el('button', {
-    className: 'fixed bottom-4 right-4 z-50 min-h-12 rounded-full bg-brand-700 px-5 text-sm font-semibold text-white shadow-lg',
-    text: 'Hỏi GOM',
-    attrs: { type: 'button', 'aria-controls': 'chat-panel', 'aria-expanded': 'false' },
+    className: 'group fixed bottom-4 right-4 z-50 inline-flex size-14 items-center justify-center rounded-full bg-white shadow-lg ring-1 ring-cream-200 '
+      + 'transition hover:scale-105 hover:shadow-xl',
+    attrs: { type: 'button', 'aria-label': 'Hỏi GOM', 'aria-controls': 'chat-panel', 'aria-expanded': 'false' },
     on: { click: () => setOpen(panel.classList.contains('hidden')) },
-  });
+  }, [
+    el('img', { className: 'size-10', attrs: { src: chatbotIconUrl, alt: '', width: 40, height: 40 } }),
+    el('span', {
+      className: 'pointer-events-none absolute right-full top-1/2 mr-3 -translate-y-1/2 whitespace-nowrap rounded-full bg-brand-700 px-4 py-2 '
+        + 'text-sm font-semibold text-white opacity-0 shadow-lg transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100',
+      text: 'Hỏi GOM',
+      attrs: { 'aria-hidden': 'true' },
+    }),
+  ]);
 
   function setOpen(open) {
     panel.classList.toggle('hidden', !open);

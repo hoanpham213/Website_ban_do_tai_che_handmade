@@ -5,7 +5,7 @@
 // Quyền thật nằm ở RLS và các hàm trong database.
 
 import './styles/main.css';
-import { el, render as renderInto, safeInternalPath } from './lib/dom.js';
+import { el, render as renderInto, safeInternalPath, goToLogin } from './lib/dom.js';
 import { SITE } from './config/site.js';
 import { missingEnv } from './config/env.js';
 import { toUserMessage } from './lib/errors.js';
@@ -24,6 +24,12 @@ import { showToast } from './components/ui/Toast.js';
  *           fullWidth?: boolean,  // true: nội dung tràn hết màn hình, header đè lên đầu trang (dùng cho banner trang chủ)
  *           render: (main: HTMLElement, ctx: { profile: object|null }) => Promise<void>|void }} options
  */
+// Ảnh không tải được (chưa có trên Storage, sai đường dẫn...): ẩn ảnh đi, chỉ còn nền kem của khung ảnh,
+// thay vì để trình duyệt vẽ biểu tượng ảnh hỏng kèm chữ mô tả tràn ra ngoài khung. Áp dụng cho mọi trang.
+document.addEventListener('error', (event) => {
+  if (event.target instanceof HTMLImageElement) event.target.style.visibility = 'hidden';
+}, true);
+
 export async function initPage({ title, access = 'public', fullWidth = false, render }) {
   document.title = `${title} – ${SITE.name}`;
   const root = document.getElementById('app');
@@ -50,9 +56,8 @@ export async function initPage({ title, access = 'public', fullWidth = false, re
   }
 
   // Chuyển hướng theo quyền (chỉ phục vụ trải nghiệm)
-  const here = window.location.pathname + window.location.search;
   if ((access === 'customer' || access === 'admin') && !profile) {
-    window.location.replace(`/login.html?next=${encodeURIComponent(here)}`);
+    goToLogin({ replace: true });
     return;
   }
   if (access === 'guest-only' && profile) {
@@ -102,7 +107,7 @@ export async function initPage({ title, access = 'public', fullWidth = false, re
 /** Khung tiêu đề trang dùng chung. */
 export function PageHeading(title, subtitle) {
   return el('div', { className: 'mb-6' }, [
-    el('h1', { className: 'text-2xl font-bold text-stone-900 sm:text-3xl', text: title }),
-    subtitle ? el('p', { className: 'mt-1 text-stone-600', text: subtitle }) : null,
+    el('h1', { className: 'break-words text-2xl font-display font-normal leading-snug text-stone-900 sm:text-3xl', text: title }),
+    subtitle ? el('p', { className: 'mt-1 break-words text-stone-600', text: subtitle }) : null,
   ]);
 }

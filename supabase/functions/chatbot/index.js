@@ -78,8 +78,12 @@ Deno.serve(async (req) => {
         reply = result.text;
         break;
       }
-      const toolResult = await runTool(result.name, result.args, { client, userId });
-      messages.push({ role: 'tool', toolName: result.name, content: JSON.stringify(toolResult) });
+      // Giữ lượt AI gọi hàm trong hội thoại (Gemini bắt buộc), rồi trả kết quả từng hàm
+      messages.push({ role: 'assistant', toolCall: result });
+      for (const call of result.calls) {
+        const toolResult = await runTool(call.name, call.args, { client, userId });
+        messages.push({ role: 'tool', toolName: call.name, toolCallId: call.id, content: JSON.stringify(toolResult) });
+      }
     }
     if (!reply) throw new Error('TOO_MANY_TOOL_ROUNDS');
   } catch (err) {

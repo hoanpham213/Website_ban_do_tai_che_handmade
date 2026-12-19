@@ -1,11 +1,9 @@
 import { el, render } from '../../lib/dom.js';
-import { toUserMessage } from '../../lib/errors.js';
+import { EMAIL_PATTERN, MIN_PASSWORD_LENGTH } from '../../config/constants.js';
 import { signUp } from '../../services/auth.js';
-import { FormField, setFieldError, clearFormErrors } from '../ui/FormField.js';
-import { Button, runWithLoading } from '../ui/Button.js';
+import { FormField, FormError, checkFields, submitForm } from '../ui/FormField.js';
+import { Button } from '../ui/Button.js';
 import { EmptyState } from '../common/States.js';
-
-export const MIN_PASSWORD_LENGTH = 8;
 
 /**
  * Form đăng ký (Họ tên, Email, Mật khẩu) dùng chung cho trang /register.html và hộp thoại ở header.
@@ -14,7 +12,7 @@ export const MIN_PASSWORD_LENGTH = 8;
  *   onSwitchToLogin: nếu có (trong hộp thoại) thì "Đăng nhập" / "Quay lại đăng nhập" đổi về form đăng nhập; nếu không thì là link tới /login.html
  */
 export function RegisterForm({ onSuccess, onSwitchToLogin }) {
-  const formError = el('p', { className: 'text-sm text-red-700', attrs: { role: 'alert' } });
+  const formError = FormError({ collapse: false });
   const submit = Button({ label: 'Tạo tài khoản', type: 'submit', className: 'w-full rounded-full' });
   const form = el('form', { className: 'space-y-4', attrs: { novalidate: true } }, [
     FormField({ name: 'fullName', label: 'Họ và tên', required: true, autocomplete: 'name', maxLength: 100 }),
@@ -40,37 +38,26 @@ export function RegisterForm({ onSuccess, onSwitchToLogin }) {
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    clearFormErrors(form);
-    formError.textContent = '';
     const fullName = form.fullName.value.trim();
     const email = form.email.value.trim();
     const password = form.password.value;
-
-    let valid = true;
-    if (!fullName) { setFieldError(form, 'fullName', 'Vui lòng nhập họ tên.'); valid = false; }
-    if (!/^\S+@\S+\.\S+$/.test(email)) { setFieldError(form, 'email', 'Email không hợp lệ.'); valid = false; }
-    if (password.length < MIN_PASSWORD_LENGTH) {
-      setFieldError(form, 'password', `Mật khẩu cần ít nhất ${MIN_PASSWORD_LENGTH} ký tự.`);
-      valid = false;
-    }
-    if (!valid) return;
-
-    runWithLoading(submit, async () => {
-      try {
-        const { needsEmailConfirmation } = await signUp({ email, password, fullName });
-        if (!needsEmailConfirmation) {
-          onSuccess();
-          return;
-        }
-        render(container, EmptyState({
-          title: 'Kiểm tra email của bạn',
-          message: `Chúng tôi đã gửi liên kết xác nhận tới ${email}. Xác nhận xong bạn có thể đăng nhập.`,
-          action: onSwitchToLogin ? Button({ label: 'Quay lại đăng nhập', variant: 'secondary', onClick: onSwitchToLogin }) : null,
-        }));
-      } catch (error) {
-        formError.textContent = toUserMessage(error);
+    if (!checkFields(form, [
+      ['fullName', !fullName, 'Vui lòng nhập họ tên.'],
+      ['email', !EMAIL_PATTERN.test(email), 'Email không hợp lệ.'],
+      ['password', password.length < MIN_PASSWORD_LENGTH, `Mật khẩu cần ít nhất ${MIN_PASSWORD_LENGTH} ký tự.`],
+    ])) return;
+    submitForm(submit, formError, async () => {
+      const { needsEmailConfirmation } = await signUp({ email, password, fullName });
+      if (!needsEmailConfirmation) {
+        onSuccess();
+        return;
       }
-    }, 'Đang tạo tài khoản...');
+      render(container, EmptyState({
+        title: 'Kiểm tra email của bạn',
+        message: `Chúng tôi đã gửi liên kết xác nhận tới ${email}. Xác nhận xong bạn có thể đăng nhập.`,
+        action: onSwitchToLogin ? Button({ label: 'Quay lại đăng nhập', variant: 'secondary', onClick: onSwitchToLogin }) : null,
+      }));
+    }, { busy: 'Đang tạo tài khoản...' });
   });
 
   return container;

@@ -11,6 +11,9 @@ const ICONS = {
   close: 'fa-xmark',
   back: 'fa-arrow-left',
   chevron: 'fa-chevron-down',
+  prev: 'fa-chevron-left',
+  next: 'fa-chevron-right',
+  check: 'fa-check',
   eye: 'fa-eye',
   eyeSlash: 'fa-eye-slash',
   google: 'fa-google',
@@ -19,12 +22,35 @@ const ICONS = {
   handmade: 'fa-hand-holding-heart',
   truck: 'fa-truck-fast',
   payment: 'fa-credit-card',
-  undo: 'fa-rotate-left',
+  cancel: 'fa-xmark',
+  chat: 'fa-comment-dots',
+  filter: 'fa-sliders',
   mail: 'fa-envelope',
   phone: 'fa-phone',
+  instagram: 'fa-instagram',
+  tiktok: 'fa-tiktok',
+  youtube: 'fa-youtube',
+  website: 'fa-globe',
+  location: 'fa-location-dot',
+  trash: 'fa-trash-can',
+  coins: 'fa-coins',
+  box: 'fa-box',
+  orderDone: 'fa-circle-check',
+  clock: 'fa-clock',
+  image: 'fa-image',
+  tag: 'fa-tag',
+  book: 'fa-book-open',
+  lock: 'fa-lock',
+  info: 'fa-circle-info',
+  logout: 'fa-right-from-bracket',
+  store: 'fa-store',
+  gear: 'fa-gear',
+  dashboard: 'fa-chart-line',
+  orders: 'fa-receipt',
+  users: 'fa-users',
 };
 
-const BRAND_ICONS = new Set(['google', 'facebook']);
+const BRAND_ICONS = new Set(['google', 'facebook', 'instagram', 'tiktok', 'youtube']);
 
 /**
  * @param {{ name: keyof ICONS, className?: string, filled?: boolean }} props

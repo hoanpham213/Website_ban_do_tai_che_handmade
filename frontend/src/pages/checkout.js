@@ -1,28 +1,36 @@
-import { initPage, PageHeading } from '../app.js';
+import { initPage } from '../app.js';
 import { el, render } from '../lib/dom.js';
 import { toUserMessage } from '../lib/errors.js';
-import { getCartItems, calcCartSubtotal } from '../services/cart.js';
+import { formatPrice } from '../lib/format.js';
+import { getCartItems, calcCartSubtotal, readCheckoutItemIds } from '../services/cart.js';
 import { listAddresses, createAddress } from '../services/addresses.js';
-import { getShippingFee, placeOrder } from '../services/orders.js';
+import { getShippingFee, placeOrder, startOnlinePayment } from '../services/orders.js';
 import { PAYMENT_METHOD } from '../config/constants.js';
 import { LoadingSkeleton, EmptyState, ErrorState } from '../components/common/States.js';
 import { Button, ButtonLink, runWithLoading } from '../components/ui/Button.js';
 import { showToast } from '../components/ui/Toast.js';
-import { CartItem, cartItemProblem } from '../components/cart/CartItem.js';
-import { CartSummary } from '../components/cart/CartSummary.js';
+import { Icon } from '../components/ui/Icon.js';
+import { cartItemProblem } from '../components/cart/CartItem.js';
 import { AddressForm, AddressText } from '../components/account/AddressForm.js';
+import { renderLeafPage } from '../components/common/LeafPage.js';
 
-// Thanh toán trực tuyến chưa có cổng thanh toán (xem supabase/functions/payment-create).
-// Bật lại khi đã cài đặt: thêm 'ONLINE' vào danh sách này.
-const ENABLED_PAYMENT_METHODS = ['COD'];
+// Phương thức thanh toán đang bật. ONLINE cần Edge Function payment-create và Secrets VNPay (xem README).
+const ENABLED_PAYMENT_METHODS = ['COD', 'ONLINE'];
 const NOTE_MAX_LENGTH = 500; // khớp CHECK của orders.customer_note
 
-const sectionClass = 'space-y-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-cream-200';
-const sectionTitle = (text) => el('h2', { className: 'font-semibold text-stone-900', text });
+const sectionTitle = (text) => el('h2', { className: 'text-sm font-semibold text-stone-900', text });
+// Ô chọn dạng thẻ (địa chỉ, phương thức thanh toán): viền nâu + nền nhạt khi được chọn
+const OPTION_CLASS = 'flex gap-3 rounded-lg border border-stone-200 px-3 py-2.5 has-[:checked]:border-brand-700 has-[:checked]:bg-brand-100';
+const radio = (name, value, checked, onChange, disabled = false) => el('input', {
+  className: 'mt-1 h-4 w-4 accent-brand-700',
+  attrs: { type: 'radio', name, value, checked, disabled },
+  on: { change: onChange },
+});
+const radioGroup = (label, options, className = 'space-y-2') => el('div', { className, attrs: { role: 'radiogroup', 'aria-label': label } }, options);
 
 /** Chọn địa chỉ giao hàng hoặc thêm địa chỉ mới. Trả về phần tử + hàm đọc id đang chọn. */
 function AddressPicker({ addresses, selectedId, onAdded }) {
-  const container = el('section', { className: sectionClass }, [sectionTitle('Địa chỉ giao hàng')]);
+  const container = el('section', { className: 'space-y-3' });
   let currentId = selectedId;
 
   const showForm = (allowCancel) => {
@@ -37,14 +45,8 @@ function AddressPicker({ addresses, selectedId, onAdded }) {
   };
 
   const showList = () => {
-    const options = addresses.map((address) => el('label', {
-      className: 'flex cursor-pointer gap-3 rounded-lg border border-stone-200 p-3 has-[:checked]:border-brand-700 has-[:checked]:bg-brand-100',
-    }, [
-      el('input', {
-        className: 'mt-1 h-4 w-4 accent-brand-700',
-        attrs: { type: 'radio', name: 'addressId', value: address.id, checked: address.id === currentId },
-        on: { change: () => { currentId = address.id; } },
-      }),
+    const options = addresses.map((address) => el('label', { className: `${OPTION_CLASS} cursor-pointer` }, [
+      radio('addressId', address.id, address.id === currentId, () => { currentId = address.id; }),
       el('div', {}, [
         AddressText({ address }),
         address.is_default ? el('span', { className: 'mt-1 inline-block text-xs font-medium text-brand-700', text: 'Mặc định' }) : null,
@@ -52,8 +54,8 @@ function AddressPicker({ addresses, selectedId, onAdded }) {
     ]));
     render(container,
       sectionTitle('Địa chỉ giao hàng'),
-      el('div', { className: 'space-y-2', attrs: { role: 'radiogroup', 'aria-label': 'Địa chỉ giao hàng' } }, options),
-      Button({ label: '+ Thêm địa chỉ mới', variant: 'secondary', onClick: () => showForm(true) }));
+      radioGroup('Địa chỉ giao hàng', options),
+      el('button', { className: 'text-sm font-medium text-brand-700 hover:underline', text: '+ Thêm địa chỉ mới', attrs: { type: 'button' }, on: { click: () => showForm(true) } }));
   };
 
   if (addresses.length === 0) showForm(false); else showList();
@@ -64,26 +66,16 @@ function PaymentPicker() {
   let method = ENABLED_PAYMENT_METHODS[0];
   const options = Object.entries(PAYMENT_METHOD).map(([key, meta]) => {
     const enabled = ENABLED_PAYMENT_METHODS.includes(key);
-    return el('label', {
-      className: 'flex gap-3 rounded-lg border border-stone-200 p-3 has-[:checked]:border-brand-700 has-[:checked]:bg-brand-100 '
-        + (enabled ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'),
-    }, [
-      el('input', {
-        className: 'mt-1 h-4 w-4 accent-brand-700',
-        attrs: { type: 'radio', name: 'paymentMethod', value: key, checked: key === method, disabled: !enabled },
-        on: { change: () => { method = key; } },
-      }),
+    return el('label', { className: `${OPTION_CLASS} ${enabled ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}` }, [
+      radio('paymentMethod', key, key === method, () => { method = key; }, !enabled),
       el('div', {}, [
         el('p', { className: 'text-sm font-medium text-stone-900', text: meta.label }),
-        enabled ? null : el('p', { className: 'text-xs text-stone-500', text: 'Đang phát triển' }),
+        enabled ? (meta.hint ? el('p', { className: 'text-xs text-stone-500', text: meta.hint }) : null) : el('p', { className: 'text-xs text-stone-500', text: 'Đang phát triển' }),
       ]),
     ]);
   });
   return {
-    element: el('section', { className: sectionClass }, [
-      sectionTitle('Phương thức thanh toán'),
-      el('div', { className: 'space-y-2', attrs: { role: 'radiogroup', 'aria-label': 'Phương thức thanh toán' } }, options),
-    ]),
+    element: el('section', { className: 'space-y-3' }, [sectionTitle('Phương thức thanh toán'), radioGroup('Phương thức thanh toán', options, 'grid gap-2 sm:grid-cols-2')]),
     getMethod: () => method,
   };
 }
@@ -93,17 +85,23 @@ initPage({
   access: 'customer',
   render: async (main) => {
     const content = el('div');
-    render(main, PageHeading('Thanh toán'), content);
+    renderLeafPage(main, { id: 'checkout-title', title: 'Thanh toán' }, [content]);
+    // Chỉ thanh toán các dòng được chọn ở giỏ hàng (?items=...); không có tham số thì thanh toán cả giỏ.
+    const selectedIds = readCheckoutItemIds();
 
     async function load(preferredAddressId) {
       render(content, LoadingSkeleton({ count: 6 }));
       try {
-        const [items, addresses, shippingFee] = await Promise.all([getCartItems(), listAddresses(), getShippingFee()]);
+        const [cartItems, addresses, shippingFee] = await Promise.all([getCartItems(), listAddresses(), getShippingFee()]);
+        const items = selectedIds ? cartItems.filter((item) => selectedIds.includes(item.id)) : cartItems;
 
         if (items.length === 0) {
           render(content, EmptyState({
-            title: 'Giỏ hàng đang trống',
-            action: ButtonLink({ label: 'Xem sản phẩm', href: '/products.html' }),
+            title: selectedIds ? 'Chưa có sản phẩm nào được chọn' : 'Giỏ hàng đang trống',
+            message: selectedIds ? 'Hãy quay lại giỏ hàng và chọn sản phẩm bạn muốn thanh toán.' : undefined,
+            action: selectedIds
+              ? ButtonLink({ label: 'Về giỏ hàng', href: '/cart.html' })
+              : ButtonLink({ label: 'Xem sản phẩm', href: '/products.html' }),
           }));
           return;
         }
@@ -120,8 +118,8 @@ initPage({
         const addressPicker = AddressPicker({ addresses, selectedId: defaultId, onAdded: (id) => load(id) });
         const paymentPicker = PaymentPicker();
         const noteInput = el('textarea', {
-          className: 'block min-h-20 w-full rounded-lg border border-stone-300 px-3 py-2 text-base',
-          attrs: { id: 'customer-note', maxlength: NOTE_MAX_LENGTH, rows: 3, placeholder: 'Ví dụ: giao giờ hành chính' },
+          className: 'block w-full rounded-lg border border-stone-300 px-3 py-2 text-base',
+          attrs: { id: 'customer-note', maxlength: NOTE_MAX_LENGTH, rows: 2, placeholder: 'Ví dụ: giao giờ hành chính' },
         });
 
         const subtotal = calcCartSubtotal(items);
@@ -143,7 +141,16 @@ initPage({
                 paymentMethod: paymentPicker.getMethod(),
                 expectedTotal: total,
                 customerNote: noteInput.value.trim(),
+                cartItemIds: items.map((item) => item.id),
               });
+              if (paymentPicker.getMethod() === 'ONLINE') {
+                // Chuyển thẳng tới VNPay. Nếu tạo link lỗi thì vào trang đơn hàng, ở đó có nút "Thanh toán ngay" để thử lại.
+                const paymentUrl = await startOnlinePayment(order.order_code).catch((paymentError) => { console.error(paymentError); return null; });
+                if (paymentUrl) {
+                  window.location.assign(paymentUrl);
+                  return;
+                }
+              }
               window.location.assign(`/order.html?code=${encodeURIComponent(order.order_code)}&new=1`);
             } catch (error) {
               const code = error?.message;
@@ -157,26 +164,39 @@ initPage({
           }, 'Đang đặt hàng...');
         });
 
-        render(content, el('div', { className: 'grid gap-6 lg:grid-cols-[1fr_22rem] lg:items-start' }, [
-          el('div', { className: 'space-y-4' }, [
-            addressPicker.element,
-            paymentPicker.element,
-            el('section', { className: sectionClass }, [
-              el('label', { className: 'font-semibold text-stone-900', text: 'Ghi chú cho cửa hàng', attrs: { for: 'customer-note' } }),
-              noteInput,
+        const summaryRow = (label, value, strong = false) => el('div', {
+          className: `flex items-baseline justify-between gap-4 ${strong ? 'border-t border-cream-200 pt-3 text-stone-900' : 'text-sm text-stone-600'}`,
+        }, [
+          el('dt', { className: strong ? 'font-semibold' : '', text: label }),
+          el('dd', { className: strong ? 'text-lg font-semibold text-earth-700' : '', text: value }),
+        ]);
+
+        // Một khối duy nhất, hai cột: trái = thông tin cần chọn, phải = đơn hàng + nút đặt
+        render(content, el('div', { className: 'mx-auto max-w-5xl space-y-3' }, [
+          el('a', { className: 'inline-flex items-center gap-2 text-sm text-stone-600 hover:text-brand-700', attrs: { href: '/cart.html' } }, [Icon({ name: 'back' }), 'Quay lại giỏ hàng']),
+          el('div', { className: 'grid grid-cols-1 divide-y divide-cream-200 rounded-2xl bg-white shadow-sm ring-1 ring-cream-200 lg:grid-cols-[minmax(0,1fr)_22rem] lg:divide-x lg:divide-y-0' }, [
+            el('div', { className: 'space-y-6 p-5 sm:p-6' }, [
+              addressPicker.element,
+              paymentPicker.element,
+              el('section', { className: 'space-y-3' }, [
+                el('label', { className: 'block text-sm font-semibold text-stone-900', text: 'Ghi chú cho cửa hàng', attrs: { for: 'customer-note' } }),
+                noteInput,
+              ]),
             ]),
-            el('section', { className: sectionClass }, [
-              sectionTitle(`Sản phẩm (${items.length})`),
-              el('ul', { className: 'space-y-2' }, items.map((item) => CartItem({ item, readOnly: true }))),
+            el('div', { className: 'space-y-4 p-5 sm:p-6 lg:self-start' }, [
+              sectionTitle(`Đơn hàng của bạn (${items.length} sản phẩm)`),
+              el('ul', { className: 'divide-y divide-cream-200' }, items.map((item) => el('li', { className: 'flex justify-between gap-3 py-2 text-sm' }, [
+                el('span', { className: 'min-w-0 text-stone-800', text: `${item.products?.name ?? ''} × ${item.quantity}` }),
+                el('span', { className: 'shrink-0 font-medium text-stone-900', text: formatPrice(Number(item.products?.price ?? 0) * item.quantity) }),
+              ]))),
+              el('dl', { className: 'space-y-2' }, [
+                summaryRow('Tạm tính', formatPrice(subtotal)),
+                summaryRow('Phí giao hàng', formatPrice(shippingFee)),
+                summaryRow('Tổng cộng', formatPrice(total), true),
+              ]),
+              el('p', { className: 'text-xs leading-5 text-stone-500', text: 'Giá và tồn kho được kiểm tra lại khi đặt hàng.' }),
+              el('div', { className: 'space-y-2' }, [formError, placeButton]),
             ]),
-          ]),
-          el('div', { className: 'lg:sticky lg:top-20' }, [
-            CartSummary({
-              subtotal,
-              shippingFee,
-              note: 'Giá và tồn kho được kiểm tra lại khi đặt hàng.',
-              action: el('div', { className: 'space-y-2' }, [formError, placeButton]),
-            }),
           ]),
         ]));
       } catch (error) {

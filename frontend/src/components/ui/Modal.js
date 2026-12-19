@@ -8,7 +8,7 @@ import { el } from '../../lib/dom.js';
 export function openModal({ title, content, actions = [], onClose }) {
   const dialog = el('dialog', {
     className:
-      'w-[calc(100%-2rem)] max-w-lg rounded-xl bg-white p-0 shadow-xl backdrop:bg-black/40',
+      'm-auto w-[calc(100%-2rem)] max-w-lg rounded-xl bg-white p-0 shadow-xl backdrop:bg-black/40',
     attrs: { 'aria-labelledby': 'modal-title' },
   }, [
     el('div', { className: 'space-y-4 p-5' }, [
